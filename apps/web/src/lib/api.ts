@@ -2,6 +2,7 @@ import { useNetwork } from '../stores/network';
 import type {
   ChapterDetail,
   ChapterSummary,
+  DiagramSet,
   HealthResponse,
   Quiz,
   QuizAttempt,
@@ -83,6 +84,8 @@ export const api = {
     request<ChapterDetail>(`/api/chapters/${id}`, signal ? { signal } : {}),
   tutorPack: (chapterId: number, signal?: AbortSignal) =>
     request<TutorPack>(`/api/chapters/${chapterId}/tutor`, signal ? { signal } : {}),
+  diagrams: (chapterId: number, signal?: AbortSignal) =>
+    request<DiagramSet>(`/api/chapters/${chapterId}/diagrams`, signal ? { signal } : {}),
   quiz: (chapterId: number, signal?: AbortSignal) =>
     request<Quiz>(`/api/chapters/${chapterId}/quiz`, signal ? { signal } : {}),
   syncAttempts: (attempts: QuizAttempt[]) =>

@@ -112,6 +112,10 @@ describe('accessibility (axe) on every route', () => {
     ['/student', 'Your lessons'],
     ['/student/chapter/1', 'Electric circuits'],
     ['/student/chapter/1/quiz', 'Practice quiz'],
+    [
+      '/student/chapter/1/diagram/parallel-circuit',
+      'Circuit with a switch, a bulb and two resistors in parallel',
+    ],
     ['/student/live/3', 'Electric circuits'],
     ['/settings', 'Settings'],
     ['/nowhere', 'Page not found'],

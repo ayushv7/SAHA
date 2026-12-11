@@ -10,12 +10,19 @@ export interface LoadedBundle extends ChapterBundle {
 /** Server first (saving a fresh copy on the device), falling back to the saved copy offline. */
 export async function loadChapterBundle(id: number, signal?: AbortSignal): Promise<LoadedBundle> {
   try {
-    const [chapter, tutor, quiz] = await Promise.all([
+    const [chapter, tutor, quiz, diagrams] = await Promise.all([
       api.chapter(id, signal),
       api.tutorPack(id, signal),
       api.quiz(id, signal),
+      api.diagrams(id, signal),
     ]);
-    const bundle: ChapterBundle = { chapter, tutor, quiz, savedAt: new Date().toISOString() };
+    const bundle: ChapterBundle = {
+      chapter,
+      tutor,
+      quiz,
+      diagrams,
+      savedAt: new Date().toISOString(),
+    };
     await (await database()).put('chapters', bundle);
     return { ...bundle, from: 'network' };
   } catch (error) {
@@ -27,7 +34,12 @@ export async function loadChapterBundle(id: number, signal?: AbortSignal): Promi
         0,
       );
     }
-    return { ...saved, from: 'device' };
+    // Copies saved before diagrams existed (P4) have none; the rest still works offline.
+    const diagrams = (saved as Partial<ChapterBundle>).diagrams ?? {
+      extractor: { kind: 'diagram', name: 'Pre-verified graph', simulated: true },
+      diagrams: [],
+    };
+    return { ...saved, diagrams, from: 'device' };
   }
 }
 

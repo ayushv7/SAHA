@@ -11,6 +11,7 @@ from fastapi.responses import FileResponse
 from saha_server.api import router
 from saha_server.config import Settings
 from saha_server.db import Database
+from saha_server.providers.diagram import create_diagram_extractor
 from saha_server.providers.speech import SpeechProvider, create_speech_provider
 from saha_server.providers.tutor import create_tutor_provider
 from saha_server.quiz import QuizBank
@@ -44,6 +45,7 @@ def create_app(
     app.state.hub = hub
     app.state.speech_factory = make_speech
     app.state.tutor = create_tutor_provider(settings)
+    app.state.diagrams = create_diagram_extractor(settings)
     app.state.quizzes = QuizBank.from_dir(settings.fixtures_dir / settings.quiz_dir)
     app.include_router(router)
     if settings.web_dist is not None:

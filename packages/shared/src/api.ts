@@ -129,3 +129,43 @@ export interface SyncResult {
   accepted: string[];
   rejected: { id: string; reason: string }[];
 }
+
+export type DiagramNodeKind = 'cell' | 'switch' | 'bulb' | 'resistor' | 'junction';
+
+export interface DiagramNode {
+  id: string;
+  kind: DiagramNodeKind;
+  /** Spoken and listed. */
+  label: string;
+  /** Drawn on the diagram; empty for parts drawn without text (junction dots). */
+  label_short: string;
+  /** Position on a 0–100 square canvas; y grows downwards. */
+  x: number;
+  y: number;
+  /** False when nobody has checked the extracted label; DiagramVoice speaks a warning. */
+  verified: boolean;
+  page: number;
+  detail: string;
+}
+
+export interface DiagramEdge {
+  id: string;
+  source: string;
+  target: string;
+  /** Bend points of the wire. */
+  via: [number, number][];
+}
+
+export interface Diagram {
+  id: string;
+  title: string;
+  page: number;
+  summary: string;
+  nodes: DiagramNode[];
+  edges: DiagramEdge[];
+}
+
+export interface DiagramSet {
+  extractor: ProviderStatus;
+  diagrams: Diagram[];
+}

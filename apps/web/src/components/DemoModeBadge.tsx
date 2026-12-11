@@ -4,7 +4,7 @@ import type { AsyncState } from '../lib/useAsync';
 const KIND_LABEL: Record<HealthResponse['providers'][number]['kind'], string> = {
   speech: 'Speech to text',
   tutor: 'AI tutor',
-  diagram: 'Diagram reading',
+  diagram: 'Diagram reading (DiagramVoice)',
 };
 
 /** Shown whenever any capability runs on a simulated provider (SPEC honesty rules). */

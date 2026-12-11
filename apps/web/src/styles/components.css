@@ -991,3 +991,186 @@ mark.spoken {
   border-left: 4px solid var(--orange);
   padding-left: var(--space-4);
 }
+
+/* ---------- DiagramVoice ---------- */
+.diagram {
+  max-width: 44rem;
+}
+.diagram__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+.diagram__canvas {
+  background: var(--surface-raised);
+  border: var(--border);
+  border-radius: var(--radius);
+  padding: var(--space-3);
+  aspect-ratio: 134 / 108;
+  max-width: 40rem;
+}
+.diagram__canvas:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+}
+.diagram svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.wire {
+  fill: none;
+  stroke: var(--slate);
+  stroke-width: 0.9;
+  stroke-linejoin: round;
+}
+.wire--trail {
+  stroke: var(--teal);
+  stroke-width: 1.6;
+}
+.symbol {
+  stroke: var(--ink);
+  stroke-width: 0.9;
+  fill: none;
+}
+.symbol__gap {
+  fill: var(--surface-raised);
+  stroke: none;
+}
+.symbol__fill {
+  fill: var(--surface-raised);
+}
+.symbol__thick {
+  stroke-width: 2;
+}
+.symbol__dot {
+  fill: var(--ink);
+}
+.symbol circle:not(.symbol__fill):not(.symbol__dot) {
+  fill: var(--ink);
+}
+.part__label {
+  font-family: var(--font-body);
+  font-size: 4.4px;
+  fill: var(--ink);
+}
+.part--current .symbol {
+  stroke: var(--teal);
+  stroke-width: 1.4;
+}
+.part--current .part__label {
+  font-weight: 700;
+  fill: var(--teal-ink);
+}
+.part--unverified .symbol__fill {
+  stroke: var(--orange);
+  stroke-dasharray: 1.2 0.8;
+}
+.part--unverified .part__label {
+  fill: var(--orange);
+}
+.focus-ring {
+  fill: none;
+  stroke: var(--teal);
+  stroke-width: 1.2;
+  stroke-dasharray: 3 1.5;
+  animation: ring-spin 6s linear infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+@keyframes ring-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.diagram__now {
+  margin-top: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border-left: 4px solid var(--teal);
+  background: var(--surface);
+}
+.diagram__now p {
+  margin-bottom: var(--space-1);
+}
+.diagram__kind {
+  font-size: var(--step--1);
+  color: var(--slate);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-weight: 700;
+}
+.diagram__label {
+  font-family: var(--font-display);
+  font-size: var(--step-1);
+  font-weight: 600;
+}
+.diagram__warning {
+  color: var(--orange);
+  font-weight: 700;
+}
+.diagram__parts {
+  margin-top: var(--space-5);
+}
+.diagram__parts summary {
+  cursor: pointer;
+  font-weight: 700;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+}
+.diagram__parts table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: var(--step--1);
+}
+.diagram__parts th,
+.diagram__parts td {
+  text-align: left;
+  padding: var(--space-2);
+  border-bottom: var(--border);
+  vertical-align: top;
+}
+
+/* High-contrast diagram: pure black on white, heavier lines, nothing relies on colour. */
+.diagram--hc .diagram__canvas,
+:root[data-contrast='high'] .diagram__canvas {
+  background: #fff;
+  border: 2px solid #000;
+}
+.diagram--hc .wire,
+.diagram--hc .symbol {
+  stroke: #000;
+  stroke-width: 1.6;
+}
+.diagram--hc .symbol__gap,
+.diagram--hc .symbol__fill {
+  fill: #fff;
+}
+.diagram--hc .symbol__dot,
+.diagram--hc .symbol circle:not(.symbol__fill):not(.symbol__dot) {
+  fill: #000;
+}
+.diagram--hc .part__label {
+  fill: #000;
+  font-weight: 700;
+  font-size: 4.8px;
+}
+.diagram--hc .wire--trail {
+  stroke: #000;
+  stroke-width: 3;
+}
+.diagram--hc .part--current .symbol {
+  stroke: #000;
+  stroke-width: 2.6;
+}
+.diagram--hc .part--unverified .symbol__fill {
+  stroke: #000;
+  stroke-dasharray: 1.5 1;
+}
+.diagram--hc .focus-ring {
+  stroke: #000;
+  stroke-width: 2;
+  stroke-dasharray: none;
+}

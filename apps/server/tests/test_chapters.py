@@ -10,6 +10,7 @@ def test_health_reports_simulated_providers(client: TestClient) -> None:
     assert body["providers"] == [
         {"kind": "speech", "name": "Scripted lecture", "simulated": True},
         {"kind": "tutor", "name": "Cached answers", "simulated": True},
+        {"kind": "diagram", "name": "Pre-verified graph", "simulated": True},
     ]
 
 

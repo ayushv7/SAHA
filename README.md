@@ -69,6 +69,13 @@ One container serves the app and the API on port 8000. Data persists in the `sah
    online and the counter drains one by one as each answer reaches the school server. The
    chapter's **Your progress** shows topic rings and **Revise next**.
 
+7. Under **Diagrams**, choose **Explore**. Tab to the circuit and use the arrow keys: each part is
+   spoken (turn on **Speak**) and, with **Sound** on, a short tone plays from the left or right
+   matching its position, higher for parts near the top. A ring travels along the wire you
+   follow. Go Up, Right, Right to reach R2: its label was never checked, so DiagramVoice warns
+   you first. Enter gives details with a page citation, and **High-contrast diagram** switches
+   to heavy black-on-white lines. The **Parts list** is a text version of the whole diagram.
+
 ### The demo network switch
 
 It simulates network conditions _inside SAHA_ (labelled "Demo network switch"): Offline stops

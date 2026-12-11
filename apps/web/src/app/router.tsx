@@ -12,6 +12,7 @@ import { StudentHome } from '../routes/student/StudentHome';
 import { ChapterView } from '../routes/student/ChapterView';
 import { LiveCaptions } from '../routes/student/LiveCaptions';
 import { QuizPage } from '../routes/student/QuizPage';
+import { DiagramPage } from '../routes/student/DiagramPage';
 
 export const routes = [
   {
@@ -29,6 +30,7 @@ export const routes = [
           { path: 'student', element: <StudentHome /> },
           { path: 'student/chapter/:chapterId', element: <ChapterView /> },
           { path: 'student/chapter/:chapterId/quiz', element: <QuizPage /> },
+          { path: 'student/chapter/:chapterId/diagram/:diagramId', element: <DiagramPage /> },
           { path: 'student/live/:sessionId', element: <LiveCaptions /> },
           { path: 'settings', element: <SettingsPage /> },
           { path: '*', element: <NotFound /> },

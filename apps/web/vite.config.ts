@@ -47,5 +47,7 @@ export default defineConfig({
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
     css: false,
+    // Route tests render the whole app and run axe; allow for a busy machine.
+    testTimeout: 15_000,
   },
 });

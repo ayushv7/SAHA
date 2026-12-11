@@ -1,9 +1,15 @@
 import type { ChapterDetail, HealthResponse, SessionSummary } from '@saha/shared';
 import { samplePack } from './sampleChapter';
 import quizFile from '../../../../fixtures/quiz/electric-circuits.json';
-import type { Quiz, QuizAttempt } from '@saha/shared';
+import diagramFile from '../../../../fixtures/diagrams/electric-circuits.json';
+import type { Diagram, DiagramSet, Quiz, QuizAttempt } from '@saha/shared';
 
 export const sampleQuiz: Quiz = { questions: quizFile.questions };
+
+export const sampleDiagrams: DiagramSet = {
+  extractor: { kind: 'diagram', name: 'Pre-verified graph', simulated: true },
+  diagrams: diagramFile.diagrams as Diagram[],
+};
 
 export const health: HealthResponse = {
   status: 'ok',
@@ -65,6 +71,7 @@ export function fakeFetch(routes: Record<string, unknown> = {}) {
     '/api/chapters/1': chapter,
     '/api/chapters/1/tutor': samplePack,
     '/api/chapters/1/quiz': sampleQuiz,
+    '/api/chapters/1/diagrams': sampleDiagrams,
     '/api/sessions?status=live': [],
     '/api/sessions/3': endedSession,
     ...routes,

@@ -31,6 +31,9 @@ class Settings(BaseSettings):
     tutor_dir: str = "tutor"
     quiz_dir: str = "quiz"
 
+    diagram: Literal["preverified"] = "preverified"
+    diagram_dir: str = "diagrams"
+
     max_upload_bytes: int = 20 * 1024 * 1024
 
     @property

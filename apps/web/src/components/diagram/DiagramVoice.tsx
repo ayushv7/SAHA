@@ -1,0 +1,286 @@
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import type { Chunk, Diagram } from '@saha/shared';
+import {
+  deadEndMessage,
+  describeNode,
+  move,
+  neighbors,
+  nodeById,
+  positionWords,
+  type Direction,
+  type Point,
+} from '../../lib/diagram/navigation';
+import { DiagramSound, earconFor } from '../../lib/diagram/sound';
+import { getSpeechEngine } from '../../lib/speech/useReadAloud';
+import { citeSentence } from '../../lib/tutor/sentences';
+import { useSettings } from '../../stores/settings';
+import { CitationChip } from '../tutor/CitationChip';
+import { CircuitSymbol, labelAnchor } from './CircuitSymbols';
+import { useFocusRing } from './useFocusRing';
+
+const KEYS: Record<string, Direction> = {
+  ArrowUp: 'up',
+  ArrowDown: 'down',
+  ArrowLeft: 'left',
+  ArrowRight: 'right',
+};
+
+const KIND_WORD = {
+  cell: 'Cell',
+  switch: 'Switch',
+  bulb: 'Bulb',
+  resistor: 'Resistor',
+  junction: 'Junction',
+} as const;
+
+function wirePath(points: Point[]): string {
+  return points.map(([x, y], i) => `${i === 0 ? 'M' : 'L'}${x} ${y}`).join(' ');
+}
+
+interface DiagramVoiceProps {
+  diagram: Diagram;
+  chunks: Chunk[];
+  /** Escape moves focus here, out of the diagram. */
+  onExit: () => void;
+}
+
+/** Explore a circuit by keyboard: arrows follow wires, each part is spoken and sounded in space. */
+export function DiagramVoice({ diagram, chunks, onExit }: DiagramVoiceProps) {
+  const id = useId();
+  const readAloud = useSettings((s) => s.readAloud);
+  const rate = useSettings((s) => s.speechRate);
+  const voiceURI = useSettings((s) => s.voiceURI);
+  const siteContrast = useSettings((s) => s.contrast);
+  const start = diagram.nodes[0];
+  const [currentId, setCurrentId] = useState(start?.id ?? '');
+  const [path, setPath] = useState<Point[]>(start ? [[start.x, start.y]] : []);
+  const [message, setMessage] = useState('');
+  const [showDetail, setShowDetail] = useState(false);
+  const [speak, setSpeak] = useState(readAloud);
+  const [highContrast, setHighContrast] = useState(siteContrast === 'high');
+  const [sound, setSound] = useState<DiagramSound | null>(null);
+  const soundRef = useRef(sound);
+  const ring = useFocusRing(path);
+  const current = nodeById(diagram, currentId);
+
+  useEffect(() => {
+    soundRef.current = sound;
+  });
+  useEffect(
+    () => () => {
+      soundRef.current?.close();
+    },
+    [],
+  );
+
+  const say = (text: string) => {
+    setMessage(text);
+    if (speak) {
+      getSpeechEngine().speak(text, {
+        rate,
+        voiceURI,
+        onEnd: () => undefined,
+        onError: () => undefined,
+      });
+    }
+  };
+
+  const citation = useMemo(() => {
+    if (!current) return null;
+    const onPage = chunks.filter((c) => c.source === 'pdf' && c.page === current.page);
+    return citeSentence(current.detail, onPage);
+  }, [current, chunks]);
+
+  if (!current) return null;
+
+  const go = (nextId: string, points: Point[]) => {
+    const node = nodeById(diagram, nextId);
+    if (!node) return;
+    setCurrentId(nextId);
+    setPath(points);
+    setShowDetail(false);
+    sound?.play(earconFor(node), node);
+    say(describeNode(diagram, nextId));
+  };
+
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const direction = KEYS[event.key];
+    if (direction) {
+      event.preventDefault();
+      const next = move(diagram, currentId, direction);
+      if (next) go(next.node.id, next.points);
+      else {
+        sound?.play('dead-end', current);
+        say(deadEndMessage(direction));
+      }
+      return;
+    }
+    if (event.key === 'Home' && start) {
+      event.preventDefault();
+      go(start.id, [[start.x, start.y]]);
+    } else if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      setShowDetail(true);
+      say(`${current.label}. ${current.detail} From page ${current.page}.`);
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      onExit();
+    }
+  };
+
+  const toggleSound = () => {
+    if (sound) {
+      sound.close();
+      setSound(null);
+    } else {
+      setSound(DiagramSound.create());
+    }
+  };
+
+  return (
+    <div className={highContrast ? 'diagram diagram--hc' : 'diagram'}>
+      <div className="diagram__toolbar" role="group" aria-label="Diagram options">
+        <button
+          type="button"
+          className="chip chip--mode"
+          aria-pressed={sound !== null}
+          onClick={toggleSound}
+        >
+          Sound
+        </button>
+        <button
+          type="button"
+          className="chip chip--mode"
+          aria-pressed={speak}
+          onClick={() => {
+            setSpeak(!speak);
+            if (speak) getSpeechEngine().cancel();
+          }}
+        >
+          Speak
+        </button>
+        <button
+          type="button"
+          className="chip chip--mode"
+          aria-pressed={highContrast}
+          onClick={() => {
+            setHighContrast(!highContrast);
+          }}
+        >
+          High-contrast diagram
+        </button>
+      </div>
+
+      {/* role="application" is deliberate: screen readers then pass arrow keys to the explorer
+          instead of using them to read the page. Everything it says goes to the live region. */}
+      {/* eslint-disable jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/no-noninteractive-tabindex */}
+      <div
+        className="diagram__canvas"
+        role="application"
+        tabIndex={0}
+        aria-roledescription="circuit explorer"
+        aria-label={diagram.title}
+        aria-describedby={`${id}-help ${id}-now`}
+        onKeyDown={onKeyDown}
+        onFocus={() => {
+          if (!message) say(`${diagram.summary} ${describeNode(diagram, currentId)}`);
+        }}
+      >
+        {/* eslint-enable jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/no-noninteractive-tabindex */}
+        <svg viewBox="-4 -4 134 108" aria-hidden="true" focusable="false">
+          {diagram.edges.map((edge) => {
+            const from = nodeById(diagram, edge.source);
+            const to = nodeById(diagram, edge.target);
+            if (!from || !to) return null;
+            return (
+              <path
+                key={edge.id}
+                className="wire"
+                d={wirePath([[from.x, from.y], ...edge.via, [to.x, to.y]])}
+              />
+            );
+          })}
+          {path.length > 1 && <path className="wire wire--trail" d={wirePath(path)} />}
+          {diagram.nodes.map((node) => {
+            const label = labelAnchor(node);
+            return (
+              <g
+                key={node.id}
+                className={`part${node.id === currentId ? ' part--current' : ''}${node.verified ? '' : ' part--unverified'}`}
+              >
+                <CircuitSymbol node={node} />
+                {node.label_short && (
+                  <text x={label.x} y={label.y} textAnchor={label.anchor} className="part__label">
+                    {node.verified ? node.label_short : `${node.label_short} ?`}
+                  </text>
+                )}
+              </g>
+            );
+          })}
+          <circle className="focus-ring" cx={ring[0]} cy={ring[1]} r={9} />
+        </svg>
+      </div>
+      <p id={`${id}-help`} className="field__hint">
+        Arrow keys follow the wires. Home goes back to the cell. Enter tells you more. Escape leaves
+        the diagram.
+      </p>
+
+      <div className="diagram__now" id={`${id}-now`}>
+        <p className="diagram__kind">
+          {KIND_WORD[current.kind]} · {positionWords(current)}
+        </p>
+        <p className="diagram__label">{current.label}</p>
+        {!current.verified && (
+          <p className="diagram__warning">
+            Label not checked by a teacher. Check it against page {current.page} before relying on
+            it.
+          </p>
+        )}
+        <p>
+          Connects to:{' '}
+          {neighbors(diagram, currentId)
+            .map((n) => n.node.label)
+            .join(', ')}
+        </p>
+        {showDetail && (
+          <p>
+            {current.detail} {citation && <CitationChip citation={citation} />}
+          </p>
+        )}
+      </div>
+      {/* Spoken text for screen readers; the application role passes arrow keys through. */}
+      <div className="visually-hidden" role="status" aria-live="polite" aria-atomic="true">
+        {message}
+      </div>
+
+      <details className="diagram__parts">
+        <summary>Parts list (text version of the diagram)</summary>
+        <table>
+          <caption className="visually-hidden">Parts and their connections</caption>
+          <thead>
+            <tr>
+              <th scope="col">Part</th>
+              <th scope="col">Position</th>
+              <th scope="col">Connects to</th>
+              <th scope="col">Label checked</th>
+            </tr>
+          </thead>
+          <tbody>
+            {diagram.nodes.map((node) => (
+              <tr key={node.id}>
+                <th scope="row">{node.label}</th>
+                <td>{positionWords(node)}</td>
+                <td>
+                  {neighbors(diagram, node.id)
+                    .map((n) => n.node.label)
+                    .join(', ')}
+                </td>
+                <td>{node.verified ? 'Yes' : 'No, not checked'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </details>
+    </div>
+  );
+}

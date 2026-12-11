@@ -15,6 +15,7 @@ import { CaptionsView } from '../../components/lesson/CaptionsView';
 import { ListenView } from '../../components/lesson/ListenView';
 import { ModeSwitch } from '../../components/lesson/ModeSwitch';
 import { ProgressPanel } from '../../components/quiz/ProgressPanel';
+import { DiagramsPanel } from '../../components/diagram/DiagramsPanel';
 import { SourcePane } from '../../components/tutor/SourcePane';
 import { TutorPanel } from '../../components/tutor/TutorPanel';
 import { NotFound } from '../NotFound';
@@ -52,7 +53,7 @@ function SavedState({ bundle }: { bundle: LoadedBundle }) {
 }
 
 function Chapter({ bundle }: { bundle: LoadedBundle }) {
-  const { chapter, tutor, quiz } = bundle;
+  const { chapter, tutor, quiz, diagrams } = bundle;
   const mode = useSettings((s) => s.lessonMode);
   const citation = useCitation((s) => s.open);
   const closeCitation = useCitation((s) => s.close);
@@ -92,9 +93,10 @@ function Chapter({ bundle }: { bundle: LoadedBundle }) {
             )}
           </div>
         </div>
-        <aside aria-label="Tutor, progress and files">
+        <aside aria-label="Tutor, progress, diagrams and files">
           <TutorPanel chapter={chapter} pack={tutor} />
           <ProgressPanel chapterId={chapter.id} quiz={quiz} />
+          <DiagramsPanel chapterId={chapter.id} set={diagrams} />
           <Files chapter={chapter} offline={!server} />
         </aside>
       </div>

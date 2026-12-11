@@ -21,6 +21,7 @@ from fastapi.responses import FileResponse
 from saha_server.chunking import TextChunk, chunk_notes, chunk_pages
 from saha_server.config import Settings
 from saha_server.pdf import UnreadablePdfError, extract_pages
+from saha_server.providers.diagram import PreVerifiedGraph
 from saha_server.providers.tutor import CachedAnswers
 from saha_server.quiz import QuizBank
 from saha_server.repository import NewFile, Repository, SessionAlreadyLiveError
@@ -28,6 +29,7 @@ from saha_server.schemas import (
     ChapterDetail,
     ChapterSummary,
     ChunkSource,
+    DiagramSet,
     HealthResponse,
     ProviderStatus,
     Quiz,
@@ -74,6 +76,7 @@ def health(request: Request) -> HealthResponse:
         providers=[
             ProviderStatus(kind="speech", name=speech.name, simulated=speech.simulated),
             _tutor(request).status,
+            _diagrams(request).status,
         ],
     )
 
@@ -193,6 +196,20 @@ def tutor_pack(request: Request, chapter_id: int) -> TutorPack:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Chapter not found.")
     tutor = _tutor(request)
     return TutorPack(provider=tutor.status, answers=tutor.answers_for(pdf_sha256))
+
+
+def _diagrams(request: Request) -> PreVerifiedGraph:
+    diagrams: PreVerifiedGraph = request.app.state.diagrams
+    return diagrams
+
+
+@router.get("/api/chapters/{chapter_id}/diagrams")
+def chapter_diagrams(request: Request, chapter_id: int) -> DiagramSet:
+    exists, pdf_sha256 = _repo(request).pdf_fingerprint(chapter_id)
+    if not exists:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Chapter not found.")
+    extractor = _diagrams(request)
+    return DiagramSet(extractor=extractor.status, diagrams=extractor.diagrams_for(pdf_sha256))
 
 
 def _quizzes(request: Request) -> QuizBank:

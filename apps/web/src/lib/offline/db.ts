@@ -1,11 +1,12 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
-import type { ChapterDetail, Quiz, QuizAttempt, TutorPack } from '@saha/shared';
+import type { ChapterDetail, DiagramSet, Quiz, QuizAttempt, TutorPack } from '@saha/shared';
 
 /** Everything a student needs to use a chapter with no network. */
 export interface ChapterBundle {
   chapter: ChapterDetail;
   tutor: TutorPack;
   quiz: Quiz;
+  diagrams: DiagramSet;
   savedAt: string;
 }
 

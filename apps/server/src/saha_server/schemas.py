@@ -131,3 +131,43 @@ class RejectedAttempt(BaseModel):
 class SyncResult(BaseModel):
     accepted: list[str]
     rejected: list[RejectedAttempt]
+
+
+DiagramNodeKind = Literal["cell", "switch", "bulb", "resistor", "junction"]
+
+
+class DiagramNode(BaseModel):
+    id: str
+    kind: DiagramNodeKind
+    label: str
+    # Drawn on the diagram; empty for parts drawn without text (junction dots).
+    label_short: str
+    # Position on a 0-100 square canvas; y grows downwards.
+    x: float = Field(ge=0, le=100)
+    y: float = Field(ge=0, le=100)
+    # False when nobody has checked the extracted label; DiagramVoice speaks a warning.
+    verified: bool
+    page: int
+    detail: str
+
+
+class DiagramEdge(BaseModel):
+    id: str
+    source: str
+    target: str
+    # Bend points of the wire, for drawing and for animating focus along it.
+    via: list[tuple[float, float]] = []
+
+
+class Diagram(BaseModel):
+    id: str
+    title: str
+    page: int
+    summary: str
+    nodes: list[DiagramNode]
+    edges: list[DiagramEdge]
+
+
+class DiagramSet(BaseModel):
+    extractor: ProviderStatus
+    diagrams: list[Diagram]
