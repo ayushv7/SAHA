@@ -27,6 +27,9 @@ class Settings(BaseSettings):
     # Seconds the scripted lecture spends on each line.
     lecture_pace_seconds: float = 4.0
 
+    tutor: Literal["cached"] = "cached"
+    tutor_dir: str = "tutor"
+
     max_upload_bytes: int = 20 * 1024 * 1024
 
     @property

@@ -12,6 +12,7 @@ import { ErrorState, Loading, Notice } from '../../components/Status';
 import { CaptionsView } from '../../components/lesson/CaptionsView';
 import { ListenView } from '../../components/lesson/ListenView';
 import { ModeSwitch } from '../../components/lesson/ModeSwitch';
+import { TutorPanel } from '../../components/tutor/TutorPanel';
 import { NotFound } from '../NotFound';
 
 function Files({ chapter }: { chapter: ChapterDetail }) {
@@ -58,7 +59,8 @@ function Chapter({ chapter }: { chapter: ChapterDetail }) {
             <CaptionsView chapter={chapter} />
           )}
         </div>
-        <aside aria-label="Chapter files">
+        <aside aria-label="Tutor and files">
+          <TutorPanel chapter={chapter} />
           <Files chapter={chapter} />
         </aside>
       </div>

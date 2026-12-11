@@ -4,6 +4,7 @@ import type {
   HealthResponse,
   SessionStatus,
   SessionSummary,
+  TutorPack,
 } from '@saha/shared';
 
 export class ApiRequestError extends Error {
@@ -62,6 +63,8 @@ export const api = {
     request<ChapterSummary[]>('/api/chapters', signal ? { signal } : {}),
   chapter: (id: number, signal?: AbortSignal) =>
     request<ChapterDetail>(`/api/chapters/${id}`, signal ? { signal } : {}),
+  tutorPack: (chapterId: number, signal?: AbortSignal) =>
+    request<TutorPack>(`/api/chapters/${chapterId}/tutor`, signal ? { signal } : {}),
   uploadChapter: (form: FormData) =>
     request<ChapterDetail>('/api/chapters', { method: 'POST', body: form }),
   sessions: (status: SessionStatus, signal?: AbortSignal) =>

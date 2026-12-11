@@ -497,3 +497,54 @@ fieldset {
 code {
   overflow-wrap: anywhere;
 }
+
+/* ---------- Tutor ---------- */
+.badge--simulated {
+  color: var(--orange);
+}
+.tutor__label {
+  color: var(--slate);
+  font-size: var(--step--1);
+}
+.tutor__examples ul {
+  padding-left: var(--space-5);
+}
+.link-button {
+  background: none;
+  border: 0;
+  padding: var(--space-1) 0;
+  min-height: 44px;
+  font: inherit;
+  color: var(--teal-ink);
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+  cursor: pointer;
+}
+.exchanges {
+  list-style: none;
+  padding: 0;
+  margin-top: var(--space-5);
+  border-top: var(--border);
+}
+.exchange {
+  padding-block: var(--space-4);
+  border-bottom: var(--border);
+}
+.exchange__question {
+  font-weight: 700;
+  margin-bottom: var(--space-2);
+}
+.exchange__answer {
+  margin-bottom: var(--space-3);
+}
+.sources {
+  font-size: var(--step--1);
+}
+.sources__heading {
+  font-weight: 700;
+  margin-bottom: var(--space-1);
+}
+.sources ol {
+  padding-left: var(--space-5);
+}

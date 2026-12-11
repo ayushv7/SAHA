@@ -1,0 +1,101 @@
+{
+  "chapter": "Electric circuits (sample chapter)",
+  "pdf_sha256": "28876083b42ddeafd2845cbe171ec8a3f4350e45aadef18801f14216499233bb",
+  "note": "Pre-written answers for the simulated tutor (TUTOR=cached). Each answer only restates the cited pages of fixtures/chapter/electric-circuits.pdf.",
+  "answers": [
+    {
+      "id": "current",
+      "question": "What is an electric current?",
+      "variants": ["Define electric current", "What does current mean?"],
+      "answer": "An electric current is a flow of electric charge. In metal wires, the charge is carried by electrons.",
+      "pages": [1]
+    },
+    {
+      "id": "current-unit",
+      "question": "What unit is current measured in?",
+      "variants": ["How do we measure current?", "Which instrument measures current?"],
+      "answer": "Current is measured in amperes (A) using an ammeter. The ammeter is always connected in series with the part of the circuit being measured.",
+      "pages": [1]
+    },
+    {
+      "id": "closed-circuit",
+      "question": "Why does a circuit need to be closed?",
+      "variants": ["What is an electric circuit?", "Why do we need a closed path for current?"],
+      "answer": "Charge can only flow when there is a closed, unbroken path from one terminal of the cell to the other. That path is called an electric circuit.",
+      "pages": [1]
+    },
+    {
+      "id": "switch-open",
+      "question": "What happens when the switch is open?",
+      "variants": ["What does a switch do?", "Does current flow if the switch is off?"],
+      "answer": "A switch opens or closes the path. When it is open, the path is broken, so no current flows anywhere in a series circuit.",
+      "pages": [1]
+    },
+    {
+      "id": "potential-difference",
+      "question": "What is potential difference?",
+      "variants": ["What is voltage?", "What pushes charge around a circuit?"],
+      "answer": "Potential difference is the size of the push a cell gives to charge between two points in a circuit. It is measured in volts (V).",
+      "pages": [2]
+    },
+    {
+      "id": "voltmeter",
+      "question": "How is a voltmeter connected?",
+      "variants": [
+        "How do we measure potential difference?",
+        "Where does the voltmeter go in a circuit?",
+        "How do we measure voltage?"
+      ],
+      "answer": "A voltmeter measures potential difference in volts. It is connected in parallel, across the component.",
+      "pages": [2]
+    },
+    {
+      "id": "resistance",
+      "question": "What is resistance?",
+      "variants": ["Define resistance", "What is resistance measured in?"],
+      "answer": "Resistance is how much a component opposes the flow of current. It is measured in ohms.",
+      "pages": [2]
+    },
+    {
+      "id": "wire-resistance",
+      "question": "Which wire has more resistance, a long thin wire or a short thick wire?",
+      "variants": [
+        "How does the length and thickness of a wire affect resistance?",
+        "Does a thin wire have more resistance?"
+      ],
+      "answer": "A long, thin wire has more resistance than a short, thick wire made of the same metal.",
+      "pages": [2]
+    },
+    {
+      "id": "ohms-law",
+      "question": "What is Ohm's law?",
+      "variants": ["State Ohm's law", "What is V = IR?"],
+      "answer": "Ohm's law says that, at a constant temperature, the current through a conductor is proportional to the potential difference across it: V = IR.",
+      "pages": [2]
+    },
+    {
+      "id": "double-voltage",
+      "question": "What happens to the current if the voltage doubles?",
+      "variants": [
+        "If potential difference doubles what happens to current?",
+        "Does current double when voltage doubles?"
+      ],
+      "answer": "If the resistance stays the same and the potential difference doubles, the current also doubles. This follows from V = IR.",
+      "pages": [2]
+    },
+    {
+      "id": "series",
+      "question": "How do resistances add in a series circuit?",
+      "variants": ["What is the total resistance in series?", "What is a series circuit?"],
+      "answer": "In a series circuit the components are joined end to end, so the same current flows through each one. The total resistance is the sum of the individual resistances: R = R1 + R2 + R3.",
+      "pages": [3]
+    },
+    {
+      "id": "parallel",
+      "question": "Why are homes wired in parallel?",
+      "variants": ["What is a parallel circuit?", "What is the total resistance in parallel?"],
+      "answer": "In a parallel circuit each component has its own branch across the same potential difference. The total resistance is less than the smallest branch resistance, and if one branch breaks the others keep working. That is why homes are wired in parallel.",
+      "pages": [3]
+    }
+  ]
+}

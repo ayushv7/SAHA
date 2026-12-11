@@ -1,9 +1,13 @@
 import type { ChapterDetail, HealthResponse, SessionSummary } from '@saha/shared';
+import { samplePack } from './sampleChapter';
 
 export const health: HealthResponse = {
   status: 'ok',
   lan_host: '192.168.1.20',
-  providers: [{ kind: 'speech', name: 'Scripted lecture', simulated: true }],
+  providers: [
+    { kind: 'speech', name: 'Scripted lecture', simulated: true },
+    { kind: 'tutor', name: 'Cached answers', simulated: true },
+  ],
 };
 
 export const endedSession: SessionSummary = {
@@ -55,6 +59,7 @@ export function fakeFetch(routes: Record<string, unknown> = {}) {
     '/api/health': health,
     '/api/chapters': [chapter],
     '/api/chapters/1': chapter,
+    '/api/chapters/1/tutor': samplePack,
     '/api/sessions?status=live': [],
     '/api/sessions/3': endedSession,
     ...routes,

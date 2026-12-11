@@ -1,5 +1,6 @@
 """HTTP and WebSocket routes."""
 
+import hashlib
 import uuid
 from pathlib import Path
 from typing import Annotated
@@ -20,6 +21,7 @@ from fastapi.responses import FileResponse
 from saha_server.chunking import TextChunk, chunk_notes, chunk_pages
 from saha_server.config import Settings
 from saha_server.pdf import UnreadablePdfError, extract_pages
+from saha_server.providers.tutor import CachedAnswers
 from saha_server.repository import NewFile, Repository, SessionAlreadyLiveError
 from saha_server.schemas import (
     ChapterDetail,
@@ -30,6 +32,7 @@ from saha_server.schemas import (
     SessionStatus,
     SessionSummary,
     StartSessionRequest,
+    TutorPack,
 )
 from saha_server.sessions import SessionHub
 
@@ -48,6 +51,11 @@ def _hub(request: Request) -> SessionHub:
     return hub
 
 
+def _tutor(request: Request) -> CachedAnswers:
+    tutor: CachedAnswers = request.app.state.tutor
+    return tutor
+
+
 def _settings(request: Request) -> Settings:
     settings: Settings = request.app.state.settings
     return settings
@@ -58,7 +66,10 @@ def health(request: Request) -> HealthResponse:
     speech = request.app.state.speech_factory()
     return HealthResponse(
         lan_host=_settings(request).public_host,
-        providers=[ProviderStatus(kind="speech", name=speech.name, simulated=speech.simulated)],
+        providers=[
+            ProviderStatus(kind="speech", name=speech.name, simulated=speech.simulated),
+            _tutor(request).status,
+        ],
     )
 
 
@@ -148,7 +159,8 @@ async def upload_chapter(
         )
 
     repo = _repo(request)
-    chapter_id = repo.create_chapter(subject, title, new_files, chunks)
+    pdf_sha256 = hashlib.sha256(pdf_bytes).hexdigest()
+    chapter_id = repo.create_chapter(subject, title, pdf_sha256, new_files, chunks)
     detail = repo.chapter_detail(chapter_id)
     if detail is None:  # deleted between insert and read
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Chapter not found.")
@@ -166,6 +178,16 @@ def get_chapter(request: Request, chapter_id: int) -> ChapterDetail:
     if detail is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Chapter not found.")
     return detail
+
+
+@router.get("/api/chapters/{chapter_id}/tutor")
+def tutor_pack(request: Request, chapter_id: int) -> TutorPack:
+    """Pre-written answers for this chapter (empty if it is not one we have answers for)."""
+    exists, pdf_sha256 = _repo(request).pdf_fingerprint(chapter_id)
+    if not exists:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Chapter not found.")
+    tutor = _tutor(request)
+    return TutorPack(provider=tutor.status, answers=tutor.answers_for(pdf_sha256))
 
 
 @router.get("/files/{file_id}")

@@ -17,9 +17,10 @@ This is a demo build. Some capabilities are **simulated** and labelled as such, 
 
 ## Providers
 
-| Capability     | Default (this build)                             | Planned                                  |
-| -------------- | ------------------------------------------------ | ---------------------------------------- |
-| Speech to text | `SPEECH=scripted`: `ScriptedLecture` (simulated) | Browser Web Speech (Chrome mic), Whisper |
+| Capability     | Default (this build)                                                | Planned                                            |
+| -------------- | ------------------------------------------------------------------- | -------------------------------------------------- |
+| Speech to text | `SPEECH=scripted`: `ScriptedLecture` (simulated)                    | Browser Web Speech (Chrome mic), Whisper           |
+| Lesson tutor   | `TUTOR=cached`: `CachedAnswers` (simulated) + BM25 retrieval (real) | Local LLM on the school server; Gemini when online |
 
 ## Run it
 
@@ -53,6 +54,16 @@ One container serves the app and the API on port 8000. Data persists in the `sah
 4. On the chapter, switch **Lesson view** between _Listen_ (chapter text first; turn on read aloud
    and use Play/Next) and _Captions and transcripts_ (transcripts first, large, searchable).
    **Settings** in the header sets text size, contrast, spacing, caption size, voice and speed.
+5. In **Ask about this chapter**, ask "Explain Ohm's law": the answer cites page 2 and the link
+   jumps to that passage. Ask something off-topic ("What is the capital of France?") and the tutor
+   says the chapter does not cover it instead of guessing.
+
+### How the simulated tutor stays honest
+
+Answers in `fixtures/tutor/` are pre-written for the sample PDF and only load for a chapter whose
+PDF has the same SHA-256. Each answer is shown only when the question closely matches (Dice
+overlap of key terms ≥ 0.5). Its sources come from a real BM25 search of the chapter text. Any
+other question gets "not covered" plus related passages. The tutor never generates text.
 
 ## Checks
 

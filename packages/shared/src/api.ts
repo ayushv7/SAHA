@@ -76,3 +76,19 @@ export interface ChapterDetail extends ChapterSummary {
 export interface ApiError {
   detail: string;
 }
+
+export interface CachedAnswer {
+  id: string;
+  question: string;
+  /** Other ways students phrase the same question. */
+  variants: string[];
+  answer: string;
+  /** PDF pages the answer is drawn from. */
+  pages: number[];
+}
+
+export interface TutorPack {
+  provider: ProviderStatus;
+  /** Empty when the server has no pre-written answers for this chapter. */
+  answers: CachedAnswer[];
+}

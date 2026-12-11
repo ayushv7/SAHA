@@ -73,3 +73,16 @@ class ChapterDetail(ChapterSummary):
 
 class StartSessionRequest(BaseModel):
     chapter_id: int
+
+
+class CachedAnswer(BaseModel):
+    id: str
+    question: str
+    variants: list[str]
+    answer: str
+    pages: list[int]
+
+
+class TutorPack(BaseModel):
+    provider: ProviderStatus
+    answers: list[CachedAnswer]

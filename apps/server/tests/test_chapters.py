@@ -3,11 +3,14 @@ from fastapi.testclient import TestClient
 from tests.conftest import CHAPTER_PDF, upload_chapter
 
 
-def test_health_reports_simulated_speech(client: TestClient) -> None:
+def test_health_reports_simulated_providers(client: TestClient) -> None:
     body = client.get("/api/health").json()
     assert body["status"] == "ok"
     assert body["lan_host"]
-    assert body["providers"] == [{"kind": "speech", "name": "Scripted lecture", "simulated": True}]
+    assert body["providers"] == [
+        {"kind": "speech", "name": "Scripted lecture", "simulated": True},
+        {"kind": "tutor", "name": "Cached answers", "simulated": True},
+    ]
 
 
 def test_upload_extracts_and_chunks_pdf_and_notes(client: TestClient) -> None:

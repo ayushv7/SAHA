@@ -49,6 +49,14 @@ CREATE INDEX IF NOT EXISTS sessions_chapter ON sessions(chapter_id);
 """
 
 
+# Each migration upgrades PRAGMA user_version by one. Never edit one that has shipped.
+MIGRATIONS: list[str] = [
+    SCHEMA,
+    # v2: fingerprint of the uploaded PDF, used to find pre-written tutor answers.
+    "ALTER TABLE chapters ADD COLUMN pdf_sha256 TEXT",
+]
+
+
 class Database:
     def __init__(self, path: Path) -> None:
         self.path = path
@@ -57,7 +65,10 @@ class Database:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.connect() as conn:
             conn.execute("PRAGMA journal_mode = WAL")
-            conn.executescript(SCHEMA)
+            (version,) = conn.execute("PRAGMA user_version").fetchone()
+            for number, migration in enumerate(MIGRATIONS[version:], start=version + 1):
+                conn.executescript(migration)
+                conn.execute(f"PRAGMA user_version = {number}")
 
     @contextmanager
     def connect(self) -> Iterator[sqlite3.Connection]:

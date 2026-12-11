@@ -1,5 +1,9 @@
-"""Writes fixtures/chapter/electric-circuits.pdf, the sample chapter used by the demo and tests."""
+"""Writes fixtures/chapter/electric-circuits.pdf, the sample chapter used by the demo and tests.
 
+If you change the text, update pdf_sha256 in fixtures/tutor/electric-circuits.json.
+"""
+
+from datetime import UTC, datetime
 from pathlib import Path
 
 from fpdf import FPDF
@@ -55,6 +59,8 @@ def main() -> None:
     pdf = FPDF(format="A4")
     pdf.set_title("Electric circuits (SAHA sample chapter)")
     pdf.set_author("SAHA demo fixtures")
+    # Fixed date keeps the file byte-identical, so its SHA-256 (used by fixtures/tutor) is stable.
+    pdf.set_creation_date(datetime(2026, 1, 1, tzinfo=UTC))
     pdf.set_margins(20, 20, 20)
     for heading, paragraphs in PAGES:
         pdf.add_page()

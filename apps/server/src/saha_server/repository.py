@@ -66,13 +66,14 @@ class Repository:
         self,
         subject: str,
         title: str,
+        pdf_sha256: str,
         files: list[NewFile],
         chunks: list[tuple[ChunkSource, TextChunk]],
     ) -> int:
         with self.db.connect() as conn:
             cursor = conn.execute(
-                "INSERT INTO chapters (subject, title, created_at) VALUES (?, ?, ?)",
-                (subject, title, now_iso()),
+                "INSERT INTO chapters (subject, title, pdf_sha256, created_at) VALUES (?, ?, ?, ?)",
+                (subject, title, pdf_sha256, now_iso()),
             )
             chapter_id = cursor.lastrowid
             if chapter_id is None:
@@ -131,6 +132,14 @@ class Repository:
             chunks=[Chunk(**dict(c)) for c in chunks],
             transcripts=transcripts,
         )
+
+    def pdf_fingerprint(self, chapter_id: int) -> tuple[bool, str | None]:
+        """(chapter exists, SHA-256 of its PDF if known)."""
+        with self.db.connect() as conn:
+            row = conn.execute(
+                "SELECT pdf_sha256 FROM chapters WHERE id = ?", (chapter_id,)
+            ).fetchone()
+        return (row is not None, row["pdf_sha256"] if row else None)
 
     def stored_file(self, file_id: int) -> StoredFile | None:
         with self.db.connect() as conn:
