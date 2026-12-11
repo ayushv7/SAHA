@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import { Link } from 'react-router';
 import { api } from '../../lib/api';
 import { useAsync } from '../../lib/useAsync';
@@ -6,6 +7,7 @@ import { PageHeader } from '../../components/PageHeader';
 import { Empty, ErrorState, Loading } from '../../components/Status';
 
 export function TeacherHome() {
+  const id = useId();
   const { state, reload } = useAsync((signal) => api.chapters(signal), 'chapters');
 
   return (
@@ -33,23 +35,25 @@ export function TeacherHome() {
             </p>
           </Empty>
         ) : (
-          <ChapterList
-            label="Chapters"
-            chapters={state.data}
-            renderAction={(chapter) => (
-              <div className="button-row">
-                <Link to={`/student/chapter/${chapter.id}`}>
-                  View<span className="visually-hidden"> {chapter.title}</span>
-                </Link>
-                <Link
-                  className="button button--secondary"
-                  to={`/teacher/session?chapter=${chapter.id}`}
-                >
-                  Start session<span className="visually-hidden"> for {chapter.title}</span>
-                </Link>
-              </div>
-            )}
-          />
+          <section aria-labelledby={`${id}-chapters`}>
+            <h2 id={`${id}-chapters`}>Chapters</h2>
+            <ChapterList
+              chapters={state.data}
+              renderAction={(chapter) => (
+                <div className="button-row">
+                  <Link to={`/student/chapter/${chapter.id}`}>
+                    View<span className="visually-hidden"> {chapter.title}</span>
+                  </Link>
+                  <Link
+                    className="button button--secondary"
+                    to={`/teacher/session?chapter=${chapter.id}`}
+                  >
+                    Start session<span className="visually-hidden"> for {chapter.title}</span>
+                  </Link>
+                </div>
+              )}
+            />
+          </section>
         ))}
     </>
   );

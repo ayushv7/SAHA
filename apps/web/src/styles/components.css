@@ -227,6 +227,10 @@ fieldset {
 .status > :last-child {
   margin-bottom: 0;
 }
+.status:focus {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
 .status__title {
   font-weight: 700;
   margin-bottom: var(--space-1);
@@ -394,6 +398,8 @@ fieldset {
 
 /* ---------- Settings panel ---------- */
 .settings-panel {
+  display: grid;
+  gap: var(--space-6);
   border: var(--border);
   background: var(--surface-raised);
   padding: var(--space-5);
@@ -401,4 +407,93 @@ fieldset {
 }
 .settings-panel .form {
   max-width: none;
+}
+
+.button--compact {
+  min-height: 44px;
+  padding: var(--space-1) var(--space-3);
+  font-size: var(--step--1);
+}
+
+/* ---------- Settings dialog ---------- */
+.settings-dialog {
+  width: min(44rem, calc(100vw - 2 * var(--space-4)));
+  max-height: calc(100vh - 2 * var(--space-6));
+  padding: var(--space-5) var(--space-6);
+  border: var(--border);
+  border-top: 4px solid var(--teal);
+  border-radius: var(--radius);
+  background: var(--paper);
+  color: var(--ink);
+}
+.settings-dialog::backdrop {
+  background: rgb(17 24 39 / 0.55);
+}
+.settings-dialog__header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-4);
+}
+.settings-dialog .settings-panel {
+  border: 0;
+  padding: 0;
+  background: none;
+}
+
+/* ---------- Lesson modes ---------- */
+.mode-switch {
+  margin-bottom: var(--space-6);
+  padding: var(--space-3) var(--space-4);
+  border: var(--border);
+  background: var(--surface);
+}
+.mode-switch legend {
+  float: left;
+  margin-right: var(--space-4);
+  padding-block: var(--space-2);
+  font-weight: 700;
+}
+
+.player {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  margin-bottom: var(--space-5);
+  padding: var(--space-3) var(--space-4);
+  background: var(--paper);
+  border: var(--border);
+  border-left: 4px solid var(--teal);
+}
+.player__status {
+  margin: 0 0 0 auto;
+  color: var(--slate);
+}
+
+.chunk[data-reading='true'] {
+  border-left-color: var(--teal);
+  background: var(--teal-wash);
+}
+.chunk:target {
+  border-left-color: var(--orange);
+}
+
+.transcript--large {
+  font-size: var(--step-1);
+}
+.transcript mark {
+  background: #fde68a;
+  color: var(--ink);
+}
+:root[data-contrast='high'] .transcript mark {
+  background: #000;
+  color: #fff;
+}
+
+code {
+  overflow-wrap: anywhere;
 }

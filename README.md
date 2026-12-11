@@ -7,12 +7,13 @@ This is a demo build. Some capabilities are **simulated** and labelled as such, 
 
 ## What works today
 
-| Step                                                         | Status                                                                        |
-| ------------------------------------------------------------ | ----------------------------------------------------------------------------- |
-| 1. Teacher uploads a chapter (PDF + notes)                   | Real: text is extracted with pypdf and chunked for retrieval                  |
-| 2. Live captions on a second device over the school network  | Real delivery (WebSocket); **simulated speech**: a scripted lecture is played |
-| 3. Transcript saved into the student's chapter view          | Real                                                                          |
-| 4–7. Accessibility setups, tutor, offline quiz, DiagramVoice | Not built yet                                                                 |
+| Step                                                                                      | Status                                                                        |
+| ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| 1. Teacher uploads a chapter (PDF + notes)                                                | Real: text is extracted with pypdf and chunked for retrieval                  |
+| 2. Live captions on a second device over the school network                               | Real delivery (WebSocket); **simulated speech**: a scripted lecture is played |
+| 3. Transcript saved into the student's chapter view                                       | Real                                                                          |
+| 4. Two accessibility setups: Listen (screen reader + read aloud) and Captions/transcripts | Real: browser text to speech (on-device voices), settings persist per device  |
+| 5–7. Tutor, offline quiz, DiagramVoice                                                    | Not built yet                                                                 |
 
 ## Providers
 
@@ -49,6 +50,9 @@ One container serves the app and the API on port 8000. Data persists in the `sah
    finished lines are announced to screen readers.
 3. Let the lecture finish or press **End session**. Open the chapter as a student: the transcript
    is listed under "Class transcripts" with timestamps.
+4. On the chapter, switch **Lesson view** between _Listen_ (chapter text first; turn on read aloud
+   and use Play/Next) and _Captions and transcripts_ (transcripts first, large, searchable).
+   **Settings** in the header sets text size, contrast, spacing, caption size, voice and speed.
 
 ## Checks
 

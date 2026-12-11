@@ -61,7 +61,6 @@ export function StudentHome() {
               </Empty>
             ) : (
               <ChapterList
-                label="Chapters"
                 chapters={state.data.chapters}
                 renderAction={(chapter) => (
                   <Link to={`/student/chapter/${chapter.id}`}>

@@ -27,6 +27,7 @@ export function StartSession() {
 
   const onSubmit = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (starting) return;
     const chapterId = Number(new FormData(event.currentTarget).get('chapter'));
     setStarting(true);
     setStartError(null);
@@ -79,7 +80,7 @@ export function StartSession() {
               <ErrorState title="The session did not start." error={startError} />
             )}
             <div>
-              <button className="button" type="submit" disabled={starting}>
+              <button className="button" type="submit" aria-disabled={starting}>
                 {starting ? 'Starting…' : 'Start session'}
               </button>
             </div>

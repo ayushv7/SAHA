@@ -69,7 +69,7 @@ function Session({ session }: { session: SessionSummary }) {
         </div>
         <aside>
           {ended ? (
-            <Notice title="Session ended.">
+            <Notice title="Session ended." focusOnMount>
               <p>{captions.lines.length} lines were saved to the chapter.</p>
               <p>
                 <Link to={`/student/chapter/${session.chapter_id}`}>Open the chapter</Link>
@@ -85,8 +85,10 @@ function Session({ session }: { session: SessionSummary }) {
               <button
                 type="button"
                 className="button button--warning"
-                disabled={ending}
-                onClick={() => void end()}
+                aria-disabled={ending}
+                onClick={() => {
+                  if (!ending) void end();
+                }}
               >
                 {ending ? 'Ending…' : 'End session'}
               </button>

@@ -1,12 +1,10 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { routes } from './router';
-
-function jsonResponse(body: unknown): Response {
-  return new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } });
-}
+import { expectNoAxeViolations } from '../test/axe';
+import { fakeFetch } from '../test/fixtures';
 
 function renderAt(path: string) {
   const router = createMemoryRouter(routes, { initialEntries: [path] });
@@ -16,24 +14,7 @@ function renderAt(path: string) {
 
 describe('app shell', () => {
   beforeEach(() => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn((input: RequestInfo | URL) => {
-        const url =
-          typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-        if (url === '/api/health') {
-          return Promise.resolve(
-            jsonResponse({
-              status: 'ok',
-              lan_host: '192.168.1.20',
-              providers: [{ kind: 'speech', name: 'Scripted lecture', simulated: true }],
-            }),
-          );
-        }
-        if (url === '/api/chapters') return Promise.resolve(jsonResponse([]));
-        return Promise.resolve(new Response('{"detail":"Not found"}', { status: 404 }));
-      }),
-    );
+    vi.stubGlobal('fetch', vi.fn(fakeFetch()));
   });
 
   afterEach(() => {
@@ -52,9 +33,21 @@ describe('app shell', () => {
   });
 
   it('shows the empty state for teachers with no chapters', async () => {
+    vi.stubGlobal('fetch', vi.fn(fakeFetch({ '/api/chapters': [] })));
     renderAt('/teacher');
     expect(await screen.findByText('No chapters yet.')).toBeInTheDocument();
     expect(document.title).toBe('Your chapters · SAHA');
+  });
+
+  it('shows an error state with retry when the server is down', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.reject(new TypeError('Failed to fetch'))),
+    );
+    renderAt('/student');
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Cannot reach the school server');
+    expect(within(alert).getByRole('button', { name: 'Try again' })).toBeInTheDocument();
   });
 
   it('renders a not-found page for unknown addresses', () => {
@@ -62,12 +55,70 @@ describe('app shell', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Page not found' })).toBeInTheDocument();
   });
 
+  it('moves focus to the new page heading after navigation', async () => {
+    const router = renderAt('/');
+    await screen.findByText('Demo mode');
+    await router.navigate('/settings');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Settings' })).toHaveFocus();
+  });
+
   it('applies and persists display settings', async () => {
     renderAt('/settings');
-    await userEvent.click(screen.getByRole('radio', { name: 'Extra large' }));
-    await userEvent.click(screen.getByRole('radio', { name: 'High' }));
+    const main = screen.getByRole('main');
+    const textSize = within(main).getByRole('group', { name: 'Text size' });
+    await userEvent.click(within(textSize).getByRole('radio', { name: 'Extra large' }));
+    await userEvent.click(within(main).getByRole('radio', { name: 'High' }));
     expect(document.documentElement.dataset.textSize).toBe('x-large');
     expect(document.documentElement.dataset.contrast).toBe('high');
     expect(localStorage.getItem('saha.settings')).toContain('"textSize":"x-large"');
+  });
+
+  it('opens settings in a dialog from any page and returns focus on close', async () => {
+    const user = userEvent.setup();
+    renderAt('/');
+    const opener = screen.getByRole('button', { name: 'Settings' });
+    await user.click(opener);
+    const dialog = screen.getByRole('dialog', { name: 'Settings' });
+    expect(dialog).toHaveAttribute('open');
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(dialog).not.toHaveAttribute('open');
+    expect(opener).toHaveFocus();
+  });
+});
+
+describe('accessibility (axe) on every route', () => {
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn(fakeFetch()));
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const pages: [string, string][] = [
+    ['/', 'Every student in the room can follow the lesson'],
+    ['/teacher', 'Your chapters'],
+    ['/teacher/upload', 'Upload a chapter'],
+    ['/teacher/session', 'Start a class session'],
+    ['/student', 'Your lessons'],
+    ['/student/chapter/1', 'Electric circuits'],
+    ['/student/live/3', 'Electric circuits'],
+    ['/settings', 'Settings'],
+    ['/nowhere', 'Page not found'],
+  ];
+
+  it.each(pages)('%s', async (path, heading) => {
+    vi.stubGlobal(
+      'WebSocket',
+      class {
+        close() {
+          return undefined;
+        }
+      },
+    );
+    renderAt(path);
+    await screen.findByRole('heading', { level: 1, name: heading });
+    await screen.findByText('Demo mode');
+    await expectNoAxeViolations();
   });
 });

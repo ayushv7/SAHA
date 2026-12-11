@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { errorMessage } from '../lib/api';
 
 export function Loading({ label }: { label: string }) {
@@ -40,9 +40,22 @@ export function ErrorState({
   );
 }
 
-export function Notice({ title, children }: { title: string; children?: ReactNode }) {
+export function Notice({
+  title,
+  children,
+  focusOnMount = false,
+}: {
+  title: string;
+  children?: ReactNode;
+  /** Take focus when shown, e.g. when it replaces the control the user just pressed. */
+  focusOnMount?: boolean;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (focusOnMount) ref.current?.focus();
+  }, [focusOnMount]);
   return (
-    <div className="status status--success" role="status">
+    <div className="status status--success" role="status" ref={ref} tabIndex={-1}>
       <p className="status__title">{title}</p>
       {children}
     </div>

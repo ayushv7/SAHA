@@ -59,6 +59,7 @@ export function UploadChapter() {
 
   const onSubmit = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (submission.status === 'submitting') return;
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
     const found = validateUpload(form);
@@ -178,7 +179,11 @@ export function UploadChapter() {
           )}
         </Field>
         <div>
-          <button className="button" type="submit" disabled={submission.status === 'submitting'}>
+          <button
+            className="button"
+            type="submit"
+            aria-disabled={submission.status === 'submitting'}
+          >
             {submission.status === 'submitting'
               ? 'Uploading and reading the PDF…'
               : 'Upload chapter'}

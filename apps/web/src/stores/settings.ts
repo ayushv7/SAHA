@@ -4,22 +4,40 @@ import { persist } from 'zustand/middleware';
 export type TextSize = 'standard' | 'large' | 'x-large';
 export type Contrast = 'standard' | 'high';
 export type Spacing = 'standard' | 'wide';
+export type CaptionSize = 'standard' | 'large' | 'x-large';
+export type LessonMode = 'listen' | 'captions';
 
-export interface DisplaySettings {
+export interface Settings {
   textSize: TextSize;
   contrast: Contrast;
   spacing: Spacing;
+  captionSize: CaptionSize;
+  /** Show read-aloud controls (text to speech) across the app. */
+  readAloud: boolean;
+  speechRate: number;
+  /** SpeechSynthesisVoice.voiceURI, or null for the browser default. */
+  voiceURI: string | null;
+  lessonMode: LessonMode;
 }
 
-interface SettingsStore extends DisplaySettings {
-  update: (patch: Partial<DisplaySettings>) => void;
+export type DisplaySettings = Pick<Settings, 'textSize' | 'contrast' | 'spacing' | 'captionSize'>;
+
+interface SettingsStore extends Settings {
+  update: (patch: Partial<Settings>) => void;
   reset: () => void;
 }
 
-export const defaultSettings: DisplaySettings = {
+export const SPEECH_RATES = [0.75, 1, 1.25, 1.5] as const;
+
+export const defaultSettings: Settings = {
   textSize: 'standard',
   contrast: 'standard',
   spacing: 'standard',
+  captionSize: 'standard',
+  readAloud: false,
+  speechRate: 1,
+  voiceURI: null,
+  lessonMode: 'listen',
 };
 
 export const useSettings = create<SettingsStore>()(
@@ -33,13 +51,15 @@ export const useSettings = create<SettingsStore>()(
         set(defaultSettings);
       },
     }),
+    // Settings added later are filled from the defaults by persist's shallow merge.
     { name: 'saha.settings', version: 1 },
   ),
 );
 
-/** Mirrors settings onto <html> data attributes, which tokens.css reads. */
+/** Mirrors display settings onto <html> data attributes, which tokens.css reads. */
 export function applySettings(settings: DisplaySettings, root: HTMLElement): void {
   root.dataset.textSize = settings.textSize;
   root.dataset.contrast = settings.contrast;
   root.dataset.spacing = settings.spacing;
+  root.dataset.captionSize = settings.captionSize;
 }

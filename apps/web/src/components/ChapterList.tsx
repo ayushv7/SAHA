@@ -4,16 +4,16 @@ import { formatDateTime } from '../lib/format';
 
 interface ChapterListProps {
   chapters: ChapterSummary[];
-  label: string;
   renderAction: (chapter: ChapterSummary) => ReactNode;
 }
 
 /** Chapters grouped by subject, in upload order. */
-export function ChapterList({ chapters, label, renderAction }: ChapterListProps) {
+/** Render inside a section with an h2: subjects are h3s. */
+export function ChapterList({ chapters, renderAction }: ChapterListProps) {
   const idPrefix = useId();
   const bySubject = Map.groupBy(chapters, (c) => c.subject);
   return (
-    <div aria-label={label} role="region">
+    <div>
       {[...bySubject].map(([subject, items], index) => (
         <section key={subject} aria-labelledby={`${idPrefix}-${index}`}>
           <h3 id={`${idPrefix}-${index}`}>{subject}</h3>

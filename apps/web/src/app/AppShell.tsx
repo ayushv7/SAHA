@@ -6,6 +6,7 @@ import { applySettings, useSettings } from '../stores/settings';
 import { DemoModeBadge } from '../components/DemoModeBadge';
 import { ErrorBoundary } from '../components/ErrorBoundary';
 import { LiveAnnouncer } from '../components/LiveAnnouncer';
+import { SettingsDialog } from '../components/SettingsDialog';
 import type { ShellContext } from './shell-context';
 
 const NAV = [
@@ -19,9 +20,10 @@ function useApplySettings() {
   const textSize = useSettings((s) => s.textSize);
   const contrast = useSettings((s) => s.contrast);
   const spacing = useSettings((s) => s.spacing);
+  const captionSize = useSettings((s) => s.captionSize);
   useEffect(() => {
-    applySettings({ textSize, contrast, spacing }, document.documentElement);
-  }, [textSize, contrast, spacing]);
+    applySettings({ textSize, contrast, spacing, captionSize }, document.documentElement);
+  }, [textSize, contrast, spacing, captionSize]);
 }
 
 /** After client-side navigation, move focus to the new page's heading so screen readers announce it. */
@@ -68,6 +70,7 @@ export function AppShell() {
           </nav>
           <div className="site-header__tools">
             <DemoModeBadge health={health.state} />
+            <SettingsDialog />
           </div>
         </div>
       </header>

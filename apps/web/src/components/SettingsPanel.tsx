@@ -1,21 +1,30 @@
-import { useId } from 'react';
-import { useSettings, type DisplaySettings } from '../stores/settings';
+import { useEffect, useId, useState } from 'react';
+import { getSpeechEngine } from '../lib/speech/useReadAloud';
+import type { VoiceOption } from '../lib/speech/engine';
+import { SPEECH_RATES, useSettings, type Settings } from '../stores/settings';
 import { useAnnouncer } from '../stores/announcer';
 
-interface Choice<K extends keyof DisplaySettings> {
+type ChoiceKey = 'textSize' | 'contrast' | 'spacing' | 'captionSize' | 'lessonMode';
+
+interface Choice<K extends ChoiceKey> {
   key: K;
   legend: string;
-  options: { value: DisplaySettings[K]; label: string }[];
+  hint?: string;
+  options: { value: Settings[K]; label: string }[];
 }
 
-const textSize: Choice<'textSize'> = {
-  key: 'textSize',
-  legend: 'Text size',
-  options: [
-    { value: 'standard', label: 'Standard' },
-    { value: 'large', label: 'Large' },
-    { value: 'x-large', label: 'Extra large' },
-  ],
+const SIZES = [
+  { value: 'standard', label: 'Standard' },
+  { value: 'large', label: 'Large' },
+  { value: 'x-large', label: 'Extra large' },
+] as const;
+
+const textSize: Choice<'textSize'> = { key: 'textSize', legend: 'Text size', options: [...SIZES] };
+const captionSize: Choice<'captionSize'> = {
+  key: 'captionSize',
+  legend: 'Caption size',
+  hint: 'Live captions, on top of the text size.',
+  options: [...SIZES],
 };
 const contrast: Choice<'contrast'> = {
   key: 'contrast',
@@ -33,20 +42,34 @@ const spacing: Choice<'spacing'> = {
     { value: 'wide', label: 'Wide' },
   ],
 };
+const lessonMode: Choice<'lessonMode'> = {
+  key: 'lessonMode',
+  legend: 'Lesson view',
+  hint: 'How chapters open. You can switch on the chapter page too.',
+  options: [
+    { value: 'listen', label: 'Listen (screen reader and read aloud)' },
+    { value: 'captions', label: 'Read with captions and transcripts' },
+  ],
+};
 
-function RadioGroup<K extends keyof DisplaySettings>({ choice }: { choice: Choice<K> }) {
-  const name = useId();
+function RadioGroup<K extends ChoiceKey>({ choice }: { choice: Choice<K> }) {
+  const id = useId();
   const current = useSettings((s) => s[choice.key]);
   const update = useSettings((s) => s.update);
   return (
-    <fieldset className="field">
+    <fieldset className="field" aria-describedby={choice.hint ? `${id}-hint` : undefined}>
       <legend>{choice.legend}</legend>
+      {choice.hint && (
+        <p className="field__hint" id={`${id}-hint`}>
+          {choice.hint}
+        </p>
+      )}
       <div className="choice-list">
         {choice.options.map((option) => (
           <label key={option.value}>
             <input
               type="radio"
-              name={name}
+              name={id}
               value={option.value}
               checked={current === option.value}
               onChange={() => {
@@ -61,30 +84,134 @@ function RadioGroup<K extends keyof DisplaySettings>({ choice }: { choice: Choic
   );
 }
 
-/** Site-wide display settings. Changes apply immediately and persist on this device. */
-export function SettingsPanel() {
+function useVoices(): VoiceOption[] {
+  const engine = getSpeechEngine();
+  const [voices, setVoices] = useState(engine.voices);
+  useEffect(
+    () =>
+      engine.onVoicesChanged(() => {
+        setVoices(engine.voices());
+      }),
+    [engine],
+  );
+  return voices;
+}
+
+function ReadAloudSettings() {
+  const id = useId();
+  const engine = getSpeechEngine();
+  const voices = useVoices();
+  const { readAloud, speechRate, voiceURI, update } = useSettings();
+  const [testError, setTestError] = useState<string | null>(null);
+
+  return (
+    <fieldset className="field">
+      <legend>Read aloud</legend>
+      {!engine.supported ? (
+        <p className="field__error">This browser cannot read text aloud.</p>
+      ) : (
+        <>
+          <div className="choice-list">
+            <label>
+              <input
+                type="checkbox"
+                checked={readAloud}
+                onChange={(e) => {
+                  update({ readAloud: e.target.checked });
+                }}
+              />
+              Show read-aloud controls on lessons and tutor answers
+            </label>
+          </div>
+          <div className="field">
+            <label htmlFor={`${id}-rate`}>Speed</label>
+            <select
+              id={`${id}-rate`}
+              value={speechRate}
+              onChange={(e) => {
+                update({ speechRate: Number(e.target.value) });
+              }}
+            >
+              {SPEECH_RATES.map((rate) => (
+                <option key={rate} value={rate}>
+                  {rate === 1 ? 'Normal' : `${rate}×`}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="field">
+            <label htmlFor={`${id}-voice`}>Voice</label>
+            <select
+              id={`${id}-voice`}
+              value={voiceURI ?? ''}
+              onChange={(e) => {
+                update({ voiceURI: e.target.value || null });
+              }}
+            >
+              <option value="">Browser default</option>
+              {voices.map((voice) => (
+                <option key={voice.uri} value={voice.uri}>
+                  {voice.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <button
+              type="button"
+              className="button button--secondary"
+              onClick={() => {
+                setTestError(null);
+                engine.speak('This is how lessons will sound.', {
+                  rate: speechRate,
+                  voiceURI,
+                  onEnd: () => undefined,
+                  onError: setTestError,
+                });
+              }}
+            >
+              Test voice
+            </button>
+            {testError && <p className="field__error">{testError}</p>}
+          </div>
+        </>
+      )}
+    </fieldset>
+  );
+}
+
+/** Site-wide settings. Changes apply immediately and persist on this device. */
+export function SettingsPanel({ headingLevel = 2 }: { headingLevel?: 2 | 3 }) {
+  const id = useId();
   const reset = useSettings((s) => s.reset);
   const announce = useAnnouncer((s) => s.announce);
+  const Heading = headingLevel === 2 ? 'h2' : 'h3';
   return (
-    <section className="settings-panel" aria-labelledby="settings-heading">
-      <h2 id="settings-heading">Display</h2>
-      <div className="form">
+    <div className="settings-panel">
+      <section aria-labelledby={`${id}-display`} className="form">
+        <Heading id={`${id}-display`}>Display</Heading>
         <RadioGroup choice={textSize} />
         <RadioGroup choice={contrast} />
         <RadioGroup choice={spacing} />
-        <div>
-          <button
-            type="button"
-            className="button button--secondary"
-            onClick={() => {
-              reset();
-              announce('Display settings reset to standard.');
-            }}
-          >
-            Reset to standard
-          </button>
-        </div>
+        <RadioGroup choice={captionSize} />
+      </section>
+      <section aria-labelledby={`${id}-lessons`} className="form">
+        <Heading id={`${id}-lessons`}>Lessons</Heading>
+        <RadioGroup choice={lessonMode} />
+        <ReadAloudSettings />
+      </section>
+      <div>
+        <button
+          type="button"
+          className="button button--secondary"
+          onClick={() => {
+            reset();
+            announce('All settings reset to standard.');
+          }}
+        >
+          Reset all settings
+        </button>
       </div>
-    </section>
+    </div>
   );
 }
