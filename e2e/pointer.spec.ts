@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { expectAccessible } from './axe';
+import { teacherApi } from './teacher';
 
 test('Pointer narration speaks role and name under the mouse (N1)', async ({ browser }) => {
   const context = await browser.newContext();
@@ -37,10 +38,22 @@ test('Pointer narration speaks role and name under the mouse (N1)', async ({ bro
   await page.getByRole('heading', { level: 2, name: 'Classroom' }).hover();
   await expect.poll(spoken).toContain('Heading level 2, Classroom');
 
+  // Pages as printed: hovering a sentence on the real PDF page reads that sentence.
+  const teacher = await teacherApi();
+  const chapterId = await teacher.uploadChapter();
+  await teacher.dispose();
+  await page.goto(`/learn/${chapterId}/pages`);
+  const sentence = page.locator('[data-narration]').first();
+  await expect(sentence).toBeAttached({ timeout: 20_000 });
+  const text = await sentence.getAttribute('data-narration');
+  await sentence.hover({ force: true });
+  await expect.poll(spoken).toContain(text);
+  await expectAccessible(page, 'pages as printed');
+
   // Off: no more speech.
   await page.keyboard.press('Alt+Shift+P');
   const count = (await spoken()).length;
-  await heading.hover();
+  await page.getByRole('heading', { level: 1 }).hover();
   await page.waitForTimeout(600);
   expect((await spoken()).length).toBe(count);
   await expectAccessible(page, 'home with pointer narration');

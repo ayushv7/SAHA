@@ -7,7 +7,6 @@ import { getSpeechEngine } from '../../lib/speech/useReadAloud';
 import { useAsync } from '../../lib/useAsync';
 import { useSettings } from '../../stores/settings';
 import { PageHeader } from '../../components/PageHeader';
-import { ReadOnHoverButton } from '../../components/ReadOnHoverButton';
 import { Empty, ErrorState, Loading } from '../../components/Status';
 
 const pct = (n: number) => `${(n * 100).toFixed(3)}%`;
@@ -114,11 +113,10 @@ export function PagesView() {
     <>
       <PageHeader title={title} eyebrow="Pages">
         <p className="lede">
-          The pages as printed. With Read on hover on, point at a sentence to hear it; diagrams are
-          read out, with what is joined to what, as you scroll to them.{' '}
+          The pages as printed. With Read on hover (top of the page) on, point at a sentence to hear
+          it; diagrams are read out, with what is joined to what, as you scroll to them.{' '}
           <Link to={`/learn/${chapterId}`}>Back to the lesson</Link>
         </p>
-        <ReadOnHoverButton />
       </PageHeader>
       {state.status === 'loading' && <Loading label="Loading pages…" />}
       {state.status === 'error' && (
