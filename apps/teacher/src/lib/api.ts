@@ -1,4 +1,5 @@
 import type {
+  SavedNotes,
   AudioChunkResponse,
   AuthStatus,
   ChapterDetail,
@@ -138,6 +139,15 @@ export const api = {
     request<ChapterInsights>(`/api/teacher/insights/${chapterId}`, opt(signal)),
   uploadJob: (jobId: string, signal?: AbortSignal) =>
     request<UploadJobStatus>(`/api/teacher/chapters/jobs/${jobId}`, opt(signal)),
+  classNotes: (sessionId: number) =>
+    request<SavedNotes>(`/api/teacher/sessions/${sessionId}/notes`, { method: 'POST' }),
+  studentRecording: (signal?: AbortSignal) =>
+    request<{ allowed: boolean }>('/api/teacher/settings/student-recording', opt(signal)),
+  setStudentRecording: (allowed: boolean) =>
+    request<{ allowed: boolean }>(
+      '/api/teacher/settings/student-recording',
+      json('PUT', { allowed }),
+    ),
   studentDocuments: (signal?: AbortSignal) =>
     request<{ count: number }>('/api/teacher/student-documents', opt(signal)),
   deleteStudentDocuments: () =>

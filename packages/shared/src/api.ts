@@ -539,3 +539,34 @@ export interface TeacherChapterQuiz {
   origin: string;
   verified: boolean;
 }
+
+/** AI notes from a recording (Spec2 §0.3). Each point cites the transcript lines behind it. */
+export type NoteKind = 'key_point' | 'definition' | 'formula' | 'example' | 'question' | 'action';
+
+export interface NotePoint {
+  kind: NoteKind;
+  text: string;
+  source_line_seqs: number[];
+}
+
+export interface LessonNotes {
+  title: string;
+  sections: { heading: string; points: NotePoint[] }[];
+}
+
+export interface SavedNotes {
+  id: number;
+  owner_kind: 'teacher' | 'student';
+  session_id: number | null;
+  chapter_id: number | null;
+  created_at: string;
+  model: string;
+  notes: LessonNotes;
+  dropped_points: number;
+}
+
+export interface RecordingOptions {
+  allowed: boolean;
+  whisper: boolean;
+  notes: boolean;
+}

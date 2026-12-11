@@ -16,8 +16,10 @@ from saha_server.schemas import (
     ChunkSource,
     ConnectedDevice,
     Diagram,
+    LessonNotes,
     QuizAttempt,
     QuizQuestion,
+    SavedNotes,
     SessionStatus,
     SessionSummary,
     Transcript,
@@ -884,6 +886,111 @@ class Repository:
         raw = json.loads(row["questions_json"])
         questions = [QuizQuestion.model_validate(item) for item in raw]
         return questions, str(row["origin"]), bool(row["verified"])
+
+    # ---- lesson notes and runtime settings ----
+
+    def save_notes(
+        self,
+        *,
+        owner_kind: str,
+        owner_ref: str | None,
+        session_id: int | None,
+        chapter_id: int | None,
+        notes: LessonNotes,
+        model: str,
+        dropped_points: int,
+    ) -> SavedNotes:
+        created = now_iso()
+        payload = json.dumps(
+            {"notes": notes.model_dump(), "dropped_points": dropped_points}, ensure_ascii=False
+        )
+        with self.db.connect() as conn:
+            cursor = conn.execute(
+                "INSERT INTO notes (owner_kind, owner_ref, session_id, chapter_id, title, json,"
+                " created_at, model, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'ready')",
+                (
+                    owner_kind,
+                    owner_ref,
+                    session_id,
+                    chapter_id,
+                    notes.title,
+                    payload,
+                    created,
+                    model,
+                ),
+            )
+            note_id = cursor.lastrowid
+        if note_id is None:
+            raise sqlite3.DatabaseError("Notes insert returned no id")
+        return SavedNotes(
+            id=note_id,
+            owner_kind="teacher" if owner_kind == "teacher" else "student",
+            session_id=session_id,
+            chapter_id=chapter_id,
+            created_at=created,
+            model=model,
+            notes=notes,
+            dropped_points=dropped_points,
+        )
+
+    def chapter_notes(self, chapter_id: int) -> list[SavedNotes]:
+        """Notes attached to a chapter, newest first. Callers check who may see the chapter."""
+        with self.db.connect() as conn:
+            rows = conn.execute(
+                "SELECT id, owner_kind, session_id, chapter_id, created_at, model, json FROM notes"
+                " WHERE chapter_id = ? AND status = 'ready' ORDER BY id DESC",
+                (chapter_id,),
+            ).fetchall()
+        out: list[SavedNotes] = []
+        for row in rows:
+            stored = json.loads(row["json"])
+            out.append(
+                SavedNotes(
+                    id=row["id"],
+                    owner_kind=row["owner_kind"],
+                    session_id=row["session_id"],
+                    chapter_id=row["chapter_id"],
+                    created_at=row["created_at"],
+                    model=row["model"],
+                    notes=LessonNotes.model_validate(stored["notes"]),
+                    dropped_points=int(stored.get("dropped_points", 0)),
+                )
+            )
+        return out
+
+    def setting(self, key: str) -> str | None:
+        with self.db.connect() as conn:
+            row = conn.execute("SELECT value FROM server_settings WHERE key = ?", (key,)).fetchone()
+        return str(row["value"]) if row else None
+
+    def set_setting(self, key: str, value: str) -> None:
+        with self.db.connect() as conn:
+            conn.execute(
+                "INSERT INTO server_settings (key, value, updated_at) VALUES (?, ?, ?)"
+                " ON CONFLICT(key) DO UPDATE SET value = excluded.value,"
+                " updated_at = excluded.updated_at",
+                (key, value, now_iso()),
+            )
+
+    def append_chunks(self, chapter_id: int, source: str, texts: list[str]) -> list[Chunk]:
+        """Adds text to the end of a chapter (a student's recording transcript)."""
+        with self.db.connect() as conn:
+            (start,) = conn.execute(
+                "SELECT COALESCE(MAX(position) + 1, 0) FROM chunks WHERE chapter_id = ?",
+                (chapter_id,),
+            ).fetchone()
+            ids = [
+                conn.execute(
+                    "INSERT INTO chunks (chapter_id, source, page, position, text)"
+                    " VALUES (?, ?, NULL, ?, ?)",
+                    (chapter_id, source, start + i, text),
+                ).lastrowid
+                for i, text in enumerate(texts)
+            ]
+        return [
+            Chunk(id=int(i or 0), source="transcript", page=None, text=t)
+            for i, t in zip(ids, texts, strict=True)
+        ]
 
     def prune_expired_logins(self) -> int:
         with self.db.connect() as conn:

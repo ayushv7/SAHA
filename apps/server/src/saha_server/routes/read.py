@@ -21,6 +21,7 @@ from saha_server.schemas import (
     ChapterSummary,
     DiagramSet,
     Quiz,
+    SavedNotes,
     SessionStatus,
     SessionSummary,
     TutorPack,
@@ -120,6 +121,14 @@ def chapter_quiz(request: Request, chapter_id: int) -> Quiz:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Chapter not found.")
     questions, verified, source_label = bundle
     return Quiz(questions=questions, verified=verified, source_label=source_label)
+
+
+@router.get("/api/chapters/{chapter_id}/notes")
+def chapter_notes(request: Request, chapter_id: int) -> list[SavedNotes]:
+    """AI notes from recordings of this chapter (a student's own, or the class's)."""
+    if not repo_of(request).chapter_owner(chapter_id)[0]:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Chapter not found.")
+    return repo_of(request).chapter_notes(chapter_id)
 
 
 @router.get("/files/{file_id}")

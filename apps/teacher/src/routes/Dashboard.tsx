@@ -303,6 +303,7 @@ export function Dashboard() {
             </section>
           )}
           <StudentDocuments />
+          <StudentRecording />
         </div>
       )}
     </>
@@ -351,6 +352,38 @@ function StudentDocuments() {
         </>
       )}
       <p role="status">{result}</p>
+    </section>
+  );
+}
+
+/** Whether students may use "Record this lesson" (default on; the school can turn it off). */
+function StudentRecording() {
+  const id = useId();
+  const { state, reload } = useAsync((signal) => api.studentRecording(signal), 'student-rec');
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <section className="dash-card dash-card--stats" aria-labelledby={`${id}-rec`}>
+      <h2 id={`${id}-rec`}>Student recording</h2>
+      {state.status === 'loading' && <Loading label="Loading the setting…" />}
+      {state.status === 'error' && (
+        <ErrorState title="Could not load the setting." error={state.error} onRetry={reload} />
+      )}
+      {state.status === 'success' && (
+        <label className="choice">
+          <input
+            type="checkbox"
+            checked={state.data.allowed}
+            onChange={(e) => {
+              setError(null);
+              api.setStudentRecording(e.target.checked).then(reload, (cause: unknown) => {
+                setError(errorMessage(cause));
+              });
+            }}
+          />{' '}
+          Students may record lessons on their own devices (transcript only; the sound is not kept)
+        </label>
+      )}
+      {error && <p className="field__error">{error}</p>}
     </section>
   );
 }

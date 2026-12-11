@@ -26,9 +26,15 @@ from saha_server.config import Settings, validate_production_settings
 from saha_server.db import Database
 from saha_server.ingest import delete_documents
 from saha_server.limiters import BoundedSlotLimiter, SlidingWindowLimiter
+from saha_server.notes import create_notes_provider
 from saha_server.observability import configure_logging, request_correlation
 from saha_server.providers.diagram import create_diagram_extractor
-from saha_server.providers.speech import AudioLimiter, SpeechProvider, create_speech_provider
+from saha_server.providers.speech import (
+    AudioLimiter,
+    SpeechProvider,
+    WhisperSpeechProvider,
+    create_speech_provider,
+)
 from saha_server.providers.translation import create_translator
 from saha_server.providers.tutor import TutorBusyError, create_tutor_provider
 from saha_server.quiz import QuizBank
@@ -52,6 +58,7 @@ def _shared_state(app: FastAPI, settings: Settings, repo: Repository, db: Databa
     app.state.upload_jobs = UploadJobStore(repo=repo)
     app.state.upload_tasks = set()
     app.state.translator = create_translator(settings)
+    app.state.notes = create_notes_provider(settings)
     # shortcut: one gate per process; the student and teacher servers each have their own, and
     # Ollama queues between them. Upgrade to a cross-process queue if both get heavy LLM traffic.
     app.state.llm_limiter = BoundedSlotLimiter(
@@ -188,6 +195,13 @@ def create_student_app(
     app.state.speech_factory = make_speech
     app.state.tutor_rate_limiter = SlidingWindowLimiter(
         max_requests=settings.tutor_rate_limit_per_minute, window_seconds=60.0
+    )
+    # One Whisper model for students' own recordings; it loads on first use.
+    app.state.recording_speech = (
+        WhisperSpeechProvider.from_settings(settings) if settings.speech == "whisper" else None
+    )
+    app.state.audio_limiter = AudioLimiter(
+        settings.whisper_max_concurrent, settings.whisper_max_queue
     )
     app.state.document_rate_limiter = SlidingWindowLimiter(
         max_requests=settings.student_upload_rate_per_hour, window_seconds=3600.0

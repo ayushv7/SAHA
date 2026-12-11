@@ -3,7 +3,10 @@ import type {
   ChapterDetail,
   ChapterSummary,
   DiagramSet,
+  Chunk,
   HealthResponse,
+  RecordingOptions,
+  SavedNotes,
   Quiz,
   QuizAttempt,
   SessionStatus,
@@ -118,6 +121,18 @@ export const api = {
       `/api/student/documents/jobs/${encodeURIComponent(jobId)}`,
       signal ? { signal } : {},
     ),
+  chapterNotes: (chapterId: number, signal?: AbortSignal) =>
+    request<SavedNotes[]>(`/api/chapters/${chapterId}/notes`, signal ? { signal } : {}),
+  recordingOptions: (signal?: AbortSignal) =>
+    request<RecordingOptions>('/api/student/recordings/options', signal ? { signal } : {}),
+  startRecording: () => request<ChapterSummary>('/api/student/recordings', { method: 'POST' }),
+  recordingAudio: (chapterId: number, audio: Blob, filename: string) => {
+    const body = new FormData();
+    body.set('audio', audio, filename);
+    return request<Chunk[]>(`/api/student/recordings/${chapterId}/audio`, { method: 'POST', body });
+  },
+  recordingNotes: (chapterId: number) =>
+    request<SavedNotes>(`/api/student/recordings/${chapterId}/notes`, { method: 'POST' }),
   deleteDocument: (id: number) =>
     request<{ deleted: number }>(`/api/student/documents/${id}`, { method: 'DELETE' }),
 };

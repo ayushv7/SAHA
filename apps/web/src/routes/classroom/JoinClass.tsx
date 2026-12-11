@@ -4,6 +4,7 @@ import { api } from '../../lib/api';
 import { useAsync } from '../../lib/useAsync';
 import { usePolling } from '../../lib/usePolling';
 import { useConnectivity } from '../../stores/network';
+import { RecordLesson } from '../../components/notes/RecordLesson';
 import { PageHeader } from '../../components/PageHeader';
 import { ErrorState, Loading } from '../../components/Status';
 
@@ -105,6 +106,7 @@ export function JoinClass() {
           </section>
         </div>
       )}
+      {server && <RecordLesson />}
     </>
   );
 }

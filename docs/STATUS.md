@@ -76,3 +76,19 @@ The setting is an ALO support with a manual override rather than a separate `poi
 
 Directive difference: uploads are not encrypted at rest. Device ownership is a cookie, so clearing site data loses
 access to one's own documents (they expire with retention).
+
+## §0.3 Record → transcript → notes
+
+| Capability                                                                                                 | Status                                            | Evidence                                                                                                                                |
+| ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Teacher: "Make class notes" after a class; notes attach to the chapter and students see them               | Implemented & verified                            | `POST /api/teacher/sessions/{id}/notes`, `LiveClass.tsx`; `tests/test_notes.py`                                                         |
+| Student: "Record this lesson" (push to start/stop, visible indicator, "Ask your teacher before recording") | Implemented, needs hardware validation            | `components/notes/RecordLesson.tsx` using the shared `@saha/ui/microphone` (moved from the teacher app); Vitest; no real-microphone run |
+| Student transcript via local Whisper under `AudioLimiter`; audio never stored                              | Implemented & verified (stand-in Whisper)         | `POST /api/student/recordings/{id}/audio`; test asserts nothing under `audio/`                                                          |
+| Recording private to the device; teacher switch (default on)                                               | Implemented & verified                            | `server_settings.student_recording_allowed`; Dashboard toggle; tests                                                                    |
+| Notes: strict schema, every point cites transcript lines, ungrounded points dropped                        | Implemented & verified (mocked) + real smoke test | `notes.py::validate_notes`; real Qwen run in `docs/benchmarks/` (11/11 points grounded)                                                 |
+| Notes label, cited lines, Markdown download                                                                | Implemented & verified                            | `NotesPanel.tsx`; Vitest with axe                                                                                                       |
+| PDF export, translating notes, notes in tutor/quiz                                                         | Missing                                           | Markdown only; notes are not indexed for the tutor yet                                                                                  |
+| Long recordings                                                                                            | Partial                                           | Prompt keeps the last ~9,000 characters (`shortcut:` comment in `notes.py`)                                                             |
+
+Migration v10 adds `notes` and `server_settings`. Notes are generated synchronously in the request (up to 120 s)
+rather than as a persisted job.

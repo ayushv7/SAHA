@@ -24,6 +24,7 @@ import { ErrorState, Loading, Notice } from '../../components/Status';
 import { CaptionsView } from '../../components/lesson/CaptionsView';
 import { ListenView } from '../../components/lesson/ListenView';
 import { ModeSwitch } from '../../components/lesson/ModeSwitch';
+import { NotesPanel } from '../../components/notes/NotesPanel';
 import { ProgressPanel } from '../../components/quiz/ProgressPanel';
 import { DiagramsPanel } from '../../components/diagram/DiagramsPanel';
 import { SourcePane } from '../../components/tutor/SourcePane';
@@ -176,6 +177,7 @@ function Chapter({ bundle, onReload }: { bundle: LoadedBundle; onReload: () => v
                   error={bundle.diagramError ?? null}
                   onRetry={onReload}
                 />
+                <NotesPanel chapterId={chapter.id} />
                 <ProgressPanel chapterId={chapter.id} quiz={quiz} />
                 <Files chapter={chapter} offline={!server} />
               </aside>

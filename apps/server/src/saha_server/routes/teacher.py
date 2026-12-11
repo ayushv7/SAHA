@@ -42,6 +42,7 @@ from saha_server.ingest import (
     store_file,
 )
 from saha_server.lan import lan_address
+from saha_server.notes import RECORDING_SETTING, write_notes
 from saha_server.observability import probe_readiness
 from saha_server.pdf import UnreadablePdfError
 from saha_server.providers.diagram import analyze_diagram_image, render_pdf_diagram_crop
@@ -84,9 +85,11 @@ from saha_server.schemas import (
     QuizQuestion,
     ReadinessResponse,
     ReviewItem,
+    SavedNotes,
     SaveQuizRequest,
     SessionSummary,
     StartSessionRequest,
+    StudentRecordingSetting,
     TeacherChapterQuiz,
     TeacherHealth,
     TopicInsight,
@@ -606,6 +609,36 @@ async def upload_audio_chunk(
     if saved is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Session not found.")
     return AudioChunkResponse(lines=saved, retained=retained)
+
+
+@router.post("/api/teacher/sessions/{session_id}/notes")
+async def class_notes(request: Request, session_id: int) -> SavedNotes:
+    """AI notes from a class transcript; attached to the chapter, so students see them."""
+    repo = repo_of(request)
+    session = repo.session(session_id)
+    if session is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Session not found.")
+    notes, dropped, model = await write_notes(request, repo.lines(session_id))
+    return repo.save_notes(
+        owner_kind="teacher",
+        owner_ref=None,
+        session_id=session_id,
+        chapter_id=session.chapter_id,
+        notes=notes,
+        model=model,
+        dropped_points=dropped,
+    )
+
+
+@router.get("/api/teacher/settings/student-recording")
+def get_student_recording(request: Request) -> dict[str, bool]:
+    return {"allowed": repo_of(request).setting(RECORDING_SETTING) != "false"}
+
+
+@router.put("/api/teacher/settings/student-recording")
+def set_student_recording(request: Request, body: StudentRecordingSetting) -> dict[str, bool]:
+    repo_of(request).set_setting(RECORDING_SETTING, "true" if body.allowed else "false")
+    return {"allowed": body.allowed}
 
 
 @router.delete("/api/teacher/sessions/{session_id}/audio")

@@ -107,6 +107,7 @@ function Classroom({ session }: { session: SessionSummary }) {
                 {monitor.lines.length} lines were saved to the chapter.{' '}
                 <Link to={`/transcripts?session=${session.id}`}>Review the transcript</Link>
               </p>
+              {monitor.lines.length > 0 && <ClassNotesButton sessionId={session.id} />}
             </div>
           ) : (
             <div className="button-row">
@@ -201,4 +202,37 @@ export function LiveClass() {
   }
   if (!id) return <Navigate replace to={`/class/${session.id}`} />;
   return <Classroom session={session} />;
+}
+
+/** AI notes from the class transcript, shown to students on the chapter page. */
+function ClassNotesButton({ sessionId }: { sessionId: number }) {
+  const [state, setState] = useState<'idle' | 'working' | 'done'>('idle');
+  const [error, setError] = useState<string | null>(null);
+  if (state === 'done')
+    return <p>Notes are ready. Students see them on the chapter page, labelled as AI notes.</p>;
+  return (
+    <>
+      <button
+        type="button"
+        className="button button--secondary"
+        disabled={state === 'working'}
+        onClick={() => {
+          setState('working');
+          setError(null);
+          api.classNotes(sessionId).then(
+            () => {
+              setState('done');
+            },
+            (cause: unknown) => {
+              setState('idle');
+              setError(errorMessage(cause));
+            },
+          );
+        }}
+      >
+        {state === 'working' ? 'Making notes…' : 'Make class notes with the local AI'}
+      </button>
+      {error && <p className="field__error">{error}</p>}
+    </>
+  );
 }

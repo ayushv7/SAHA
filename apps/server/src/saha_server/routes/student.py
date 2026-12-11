@@ -2,6 +2,7 @@
 
 import asyncio
 import secrets
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated
 
@@ -23,8 +24,16 @@ from fastapi import (
 from saha_server.ingest import delete_documents, docx_text, read_limited, run_upload_job
 from saha_server.lan import lan_address
 from saha_server.limiters import INTERACTIVE
+from saha_server.notes import RECORDING_SETTING, write_notes
 from saha_server.observability import probe_readiness
 from saha_server.pdf import UnreadablePdfError
+from saha_server.providers.speech import (
+    AudioBusyError,
+    AudioTooLongError,
+    InvalidAudioError,
+    SpeechUnavailableError,
+    WhisperSpeechProvider,
+)
 from saha_server.providers.tutor import TutorBusyError, TutorUnavailableError
 from saha_server.routes.deps import (
     DEVICE_COOKIE,
@@ -42,13 +51,16 @@ from saha_server.routes.deps import (
 from saha_server.schemas import (
     ChapterDetail,
     ChapterSummary,
+    Chunk,
     HealthResponse,
     ProviderStatus,
     QuizAttempt,
     ReadinessResponse,
     RejectedAttempt,
+    SavedNotes,
     StudentDocumentOptions,
     SyncResult,
+    TranscriptLine,
     TutorAskRequest,
     TutorAskResponse,
     UploadJobStatus,
@@ -204,6 +216,23 @@ STUDENT_SUFFIXES = {".pdf", ".png", ".jpg", ".jpeg", ".txt", ".md", ".docx"}
 _DEVICE_COOKIE_AGE_S = 365 * 24 * 3600
 
 
+def _device(request: Request, response: Response) -> str:
+    """This browser's device hash, issuing the anonymous cookie on first use."""
+    mine = device_hash(request)
+    if mine is None:
+        token = secrets.token_hex(16)  # 128 random bits; only its hash is stored
+        mine = hash_device_token(token)
+        response.set_cookie(
+            DEVICE_COOKIE,
+            token,
+            max_age=_DEVICE_COOKIE_AGE_S,
+            httponly=True,
+            samesite="strict",
+            secure=settings_of(request).secure_cookie,
+        )
+    return mine
+
+
 def _owned(request: Request, chapter_id: int) -> str:
     """The device hash, if `chapter_id` is this device's own document; otherwise 404."""
     mine = device_hash(request)
@@ -242,18 +271,7 @@ async def upload_document(
     if not settings.student_uploads:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Uploads are turned off on this server.")
 
-    mine = device_hash(request)
-    if mine is None:
-        token = secrets.token_hex(16)  # 128 random bits; only its hash is stored
-        mine = hash_device_token(token)
-        response.set_cookie(
-            DEVICE_COOKIE,
-            token,
-            max_age=_DEVICE_COOKIE_AGE_S,
-            httponly=True,
-            samesite="strict",
-            secure=settings.secure_cookie,
-        )
+    mine = _device(request, response)
     # By address, not cookie: a client that drops its cookie must not get a fresh allowance.
     client = request.client.host if request.client else "unknown"
     allowed, retry_after = request.app.state.document_rate_limiter.check(client)
@@ -349,3 +367,84 @@ def delete_document(request: Request, chapter_id: int) -> dict[str, int]:
     _owned(request, chapter_id)
     delete_documents(repo_of(request), settings_of(request), [chapter_id])
     return {"deleted": chapter_id}
+
+
+# ---------- "Record this lesson": a private recording → transcript → notes (Spec2 §0.3) ----------
+
+
+def recording_allowed(request: Request) -> bool:
+    return repo_of(request).setting(RECORDING_SETTING) != "false"
+
+
+def _recorder(request: Request) -> WhisperSpeechProvider:
+    speech = request.app.state.recording_speech
+    if not isinstance(speech, WhisperSpeechProvider):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Recording needs local Whisper (SPEECH=whisper) on the server.",
+        )
+    return speech
+
+
+@router.get("/api/student/recordings/options")
+def recording_options(request: Request) -> dict[str, bool]:
+    return {
+        "allowed": recording_allowed(request),
+        "whisper": isinstance(request.app.state.recording_speech, WhisperSpeechProvider),
+        "notes": request.app.state.notes is not None,
+    }
+
+
+@router.post("/api/student/recordings", status_code=status.HTTP_201_CREATED)
+def start_recording(request: Request, response: Response) -> ChapterSummary:
+    if not recording_allowed(request):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Your teacher has turned off recording.")
+    _recorder(request)
+    mine = _device(request, response)
+    title = f"Recording {datetime.now(UTC).strftime('%d %b %Y, %H:%M')} UTC"
+    repo = repo_of(request)
+    chapter_id = repo.create_chapter("My recordings", title, "", [], [], owner_hash=mine)
+    return next(c for c in repo.owned_chapters(mine) if c.id == chapter_id)
+
+
+@router.post("/api/student/recordings/{chapter_id}/audio")
+async def recording_audio(
+    request: Request, chapter_id: int, audio: Annotated[UploadFile, File()]
+) -> list[Chunk]:
+    """Transcribes one chunk with local Whisper. The audio itself is never stored."""
+    _owned(request, chapter_id)
+    if not recording_allowed(request):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Your teacher has turned off recording.")
+    speech = _recorder(request)
+    data = await read_limited(audio, settings_of(request).max_audio_chunk_bytes, "audio chunk")
+    try:
+        async with request.app.state.audio_limiter.slot():
+            segments = await asyncio.to_thread(speech.transcribe_chunk, data)
+    except AudioBusyError as error:
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS, str(error), headers={"Retry-After": "2"}
+        ) from error
+    except (InvalidAudioError, AudioTooLongError) as error:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
+    except SpeechUnavailableError as error:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(error)) from error
+    texts = [seg.text.strip() for seg in segments if seg.text.strip()]
+    return repo_of(request).append_chunks(chapter_id, "transcript", texts) if texts else []
+
+
+@router.post("/api/student/recordings/{chapter_id}/notes")
+async def recording_notes(request: Request, chapter_id: int) -> SavedNotes:
+    mine = _owned(request, chapter_id)
+    detail = repo_of(request).chapter_detail(chapter_id)
+    chunks = detail.chunks if detail else []
+    lines = [TranscriptLine(seq=i + 1, text=c.text, offset_ms=0) for i, c in enumerate(chunks)]
+    notes, dropped, model = await write_notes(request, lines)
+    return repo_of(request).save_notes(
+        owner_kind="student",
+        owner_ref=mine,
+        session_id=None,
+        chapter_id=chapter_id,
+        notes=notes,
+        model=model,
+        dropped_points=dropped,
+    )

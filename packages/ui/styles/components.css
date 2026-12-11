@@ -1159,3 +1159,9 @@ mark.spoken {
   gap: var(--space-3);
   align-items: center;
 }
+
+/* "Record this lesson": a persistent, visible recording indicator. */
+.record-lesson__live {
+  color: var(--orange);
+  font-weight: 700;
+}

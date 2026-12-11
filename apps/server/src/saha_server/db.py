@@ -294,12 +294,35 @@ ALTER TABLE chunks ADD COLUMN needs_review INTEGER NOT NULL DEFAULT 0;
 CREATE INDEX IF NOT EXISTS chapters_owner ON chapters(owner_hash);
 """
 
+# Lesson notes from a recording (Spec2 §0.3), and settings a teacher changes at runtime.
+_V10_NOTES_AND_SETTINGS = """
+CREATE TABLE IF NOT EXISTS notes (
+    id INTEGER PRIMARY KEY,
+    owner_kind TEXT NOT NULL CHECK (owner_kind IN ('teacher', 'student')),
+    owner_ref TEXT,
+    session_id INTEGER REFERENCES sessions(id) ON DELETE SET NULL,
+    chapter_id INTEGER REFERENCES chapters(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    model TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('ready', 'rejected'))
+);
+CREATE INDEX IF NOT EXISTS notes_chapter ON notes(chapter_id);
+CREATE TABLE IF NOT EXISTS server_settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+"""
+
 Migration = str | Callable[[sqlite3.Connection], None]
 ALL_MIGRATIONS: list[Migration] = [
     *MIGRATIONS,
     _repair_v6_schema,
     _V8_PERSISTENCE,
     _V9_STUDENT_DOCUMENTS,
+    _V10_NOTES_AND_SETTINGS,
 ]
 CURRENT_SCHEMA_VERSION = len(ALL_MIGRATIONS)
 

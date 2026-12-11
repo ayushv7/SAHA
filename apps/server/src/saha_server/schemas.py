@@ -447,3 +447,41 @@ class TeacherChapterQuiz(BaseModel):
 class SaveQuizRequest(BaseModel):
     questions: list[QuizQuestion]
     verified: bool = True
+
+
+# ---- Lesson notes from a recording (Spec2 §0.3) ----
+
+NoteKind = Literal["key_point", "definition", "formula", "example", "question", "action"]
+
+
+class NotePoint(BaseModel):
+    kind: NoteKind
+    text: str = Field(min_length=1, max_length=600)
+    # Transcript lines (seq) that support the point; the validator checks them.
+    source_line_seqs: list[int] = Field(min_length=1, max_length=12)
+
+
+class NoteSection(BaseModel):
+    heading: str = Field(min_length=1, max_length=160)
+    points: list[NotePoint] = Field(min_length=1, max_length=40)
+
+
+class LessonNotes(BaseModel):
+    title: str = Field(min_length=1, max_length=160)
+    sections: list[NoteSection] = Field(min_length=1, max_length=20)
+
+
+class SavedNotes(BaseModel):
+    id: int
+    owner_kind: Literal["teacher", "student"]
+    session_id: int | None
+    chapter_id: int | None
+    created_at: str
+    model: str
+    notes: LessonNotes
+    # Points the validator removed because their cited lines did not support them.
+    dropped_points: int = 0
+
+
+class StudentRecordingSetting(BaseModel):
+    allowed: bool
