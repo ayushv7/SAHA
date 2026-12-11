@@ -302,6 +302,7 @@ export function DiagramVoice({ zoomable = false, diagram, chunks, onExit }: Diag
             return (
               <g
                 key={node.id}
+                data-narration={describeNode(diagram, node.id)}
                 className={`part${node.id === currentId ? ' part--current' : ''}${node.verified ? '' : ' part--unverified'}`}
               >
                 <CircuitSymbol node={node} />

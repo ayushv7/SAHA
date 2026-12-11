@@ -259,4 +259,6 @@ def test_errors_carry_code_and_logs_hold_no_learner_content(
     text = "\n".join(JsonFormatter().format(r) for r in caplog.records)
     assert learner_question not in text
     assert pin not in text
-    assert all(json.loads(line)["request_id"] for line in text.splitlines() if line.startswith("{"))
+    access = [json.loads(line) for line in text.splitlines() if " -> " in line]
+    assert access
+    assert all(entry["request_id"] != "-" for entry in access)

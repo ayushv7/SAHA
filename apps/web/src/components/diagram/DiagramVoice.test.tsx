@@ -64,6 +64,17 @@ describe('DiagramVoice', () => {
     await expectNoAxeViolations();
   });
 
+  it('gives pointer narration the same description as the keyboard, warning included', async () => {
+    const canvas = await openDiagram();
+    const spoken = [...canvas.querySelectorAll('[data-narration]')].map((g) =>
+      g.getAttribute('data-narration'),
+    );
+    expect(spoken).toContainEqual(expect.stringMatching(/^Cell\. At the middle left\./));
+    expect(spoken).toContainEqual(
+      expect.stringMatching(/^Warning: this label has not been checked by a teacher\. Resistor R2/),
+    );
+  });
+
   it('gives details with a citation on Enter and leaves on Escape', async () => {
     const user = userEvent.setup();
     const canvas = await openDiagram();

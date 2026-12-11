@@ -32,3 +32,16 @@ excluding `Spec2.md` and the audit from Prettier). `npm run e2e`: not run yet.
 
 The schema audit compares columns and the quoted literals in each table's DDL (which covers CHECK lists). It does not
 compare indexes or other CHECK text.
+
+## §0.1 Pointer narration
+
+| Capability                                                                                                      | Status                 | Evidence                                                                                                                                                 |
+| --------------------------------------------------------------------------------------------------------------- | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Speak role, name and state under the pointer and on focus, after a 250 ms dwell, throttled at 150 ms (trailing) | Implemented & verified | `lib/speech/pointerNarration.ts`, `usePointerNarration.ts` (mounted in `AppShell`); `pointerNarration.test.tsx`; `e2e/pointer.spec.ts` (speech spy, axe) |
+| On for Non-visual, off otherwise; Alt+Shift+P toggles and is announced; Escape silences                         | Implemented & verified | ALO supports `pointer-narration`, `explore-by-touch`; unit tests                                                                                         |
+| DiagramVoice nodes speak `describeNode` text (unverified warning included)                                      | Implemented & verified | `data-narration` on SVG nodes; `DiagramVoice.test.tsx`                                                                                                   |
+| Explore by touch (drag announces, double-tap activates)                                                         | Partial                | Implemented in `usePointerNarration`; no automated touch test; needs a real phone                                                                        |
+| Spatial audio or landmark earcon on hover                                                                       | Missing                | Deliberately skipped (optional in spec)                                                                                                                  |
+
+The setting is an ALO support with a manual override rather than a separate `pointerNarration` profile field, so
+"Why this is on" and the profile page show it with no extra UI.

@@ -9,6 +9,7 @@ import { useConnectivity, useNetwork } from '../stores/network';
 import { useUi } from '../stores/ui';
 import { MotionProvider } from '../lib/motion/MotionProvider';
 import { useConnectivityMonitor } from '../lib/offline/useConnectivityMonitor';
+import { usePointerNarration } from '../lib/speech/usePointerNarration';
 import { DemoModeBadge } from '../components/DemoModeBadge';
 import { ErrorBoundary } from '../components/ErrorBoundary';
 import { LiveAnnouncer } from '../components/LiveAnnouncer';
@@ -110,6 +111,7 @@ export function AppShell() {
   const openDrawer = useUi((s) => s.setDrawerOpen);
   useApplySettings();
   useFocusOnNavigate();
+  usePointerNarration();
   useConnectivityMonitor();
   // Sync server environment mode and refresh providers when the school server returns.
   useEffect(() => {

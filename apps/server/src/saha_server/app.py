@@ -104,19 +104,19 @@ def _install_middleware(app: FastAPI, settings: Settings) -> None:
         t0 = time.monotonic()
         with request_correlation(req_id):
             response = await call_next(request)
-        elapsed_ms = (time.monotonic() - t0) * 1000.0
+            elapsed_ms = (time.monotonic() - t0) * 1000.0
+            if not request.url.path.startswith("/assets/"):
+                log.info(
+                    "%s %s -> %s (%.1fms)",
+                    request.method,
+                    request.url.path,
+                    response.status_code,
+                    elapsed_ms,
+                )
         response.headers["X-Request-ID"] = req_id
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
         response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
-        if not request.url.path.startswith("/assets/"):
-            log.info(
-                "%s %s -> %s (%.1fms)",
-                request.method,
-                request.url.path,
-                response.status_code,
-                elapsed_ms,
-            )
         return response
 
 

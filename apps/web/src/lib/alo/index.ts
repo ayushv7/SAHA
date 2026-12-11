@@ -30,7 +30,9 @@ export type SupportId =
   | 'large-question'
   | 'text-feedback'
   | 'chunked-questions'
-  | 'reveal-options';
+  | 'reveal-options'
+  | 'pointer-narration'
+  | 'explore-by-touch';
 
 export type Context = 'classroom' | 'chapter' | 'quiz';
 
@@ -142,6 +144,17 @@ export const SUPPORTS: Record<SupportId, SupportInfo> = {
     contexts: ['quiz'],
     pathways: ['focus'],
   },
+  'pointer-narration': {
+    label:
+      'Speak what is under the pointer (Alt+Shift+P). Turn off if you use NVDA, JAWS, VoiceOver or TalkBack.',
+    contexts: ['classroom', 'chapter', 'quiz'],
+    pathways: ['non-visual'],
+  },
+  'explore-by-touch': {
+    label: 'Explore by touch: drag a finger to hear items, double-tap to activate',
+    contexts: ['classroom', 'chapter', 'quiz'],
+    pathways: [],
+  },
 };
 
 export const SUPPORT_IDS = Object.keys(SUPPORTS) as SupportId[];
@@ -215,7 +228,11 @@ export function decideSupports(input: AloInput): Support[] {
     }
 
     // Hard limits: a support the device or network cannot provide stays off.
-    if ((id === 'read-aloud' || id === 'audio-quiz') && !device.speechSynthesis && on) {
+    if (
+      (id === 'read-aloud' || id === 'audio-quiz' || id === 'pointer-narration') &&
+      !device.speechSynthesis &&
+      on
+    ) {
       on = false;
       reasons.push('Off: this device cannot read text aloud. Your screen reader still can.');
     }
