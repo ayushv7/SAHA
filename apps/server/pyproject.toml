@@ -9,6 +9,7 @@ dependencies = [
     "cryptography>=46",
     "fastapi>=0.167.0",
     "faster-whisper>=1.2.1",
+    "opencv-python-headless>=5.1.0.95",
     "pydantic-settings>=2.16.4",
     "pymupdf>=2.2",
     "pypdf>=7.3.1",
