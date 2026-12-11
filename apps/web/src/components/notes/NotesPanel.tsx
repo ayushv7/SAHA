@@ -35,8 +35,10 @@ function NotesView({ saved }: { saved: SavedNotes }) {
     <article className="notes">
       <h3>{saved.notes.title}</h3>
       <p className="field__hint">
-        AI notes from the recording — check against the transcript. Made by{' '}
-        {saved.owner_kind === 'teacher' ? 'your teacher’s' : 'your'} school server’s local model.
+        AI notes from the recording — check against the transcript.{' '}
+        {saved.model.startsWith('grok:')
+          ? 'Made by Cloud · online (Grok).'
+          : `Made by ${saved.owner_kind === 'teacher' ? 'your teacher’s' : 'your'} school server’s local model.`}
         {saved.dropped_points > 0 &&
           ` ${saved.dropped_points} point(s) were left out because the transcript did not support them.`}
       </p>

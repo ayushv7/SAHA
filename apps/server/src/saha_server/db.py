@@ -329,6 +329,11 @@ CREATE TABLE IF NOT EXISTS sign_lexicon (
 );
 """
 
+# Who translated a chunk: the local model or the opt-in cloud model (Spec2 §0.6 labels).
+_V12_TRANSLATED_BY = """
+ALTER TABLE chunks ADD COLUMN translated_by TEXT;
+"""
+
 Migration = str | Callable[[sqlite3.Connection], None]
 ALL_MIGRATIONS: list[Migration] = [
     *MIGRATIONS,
@@ -337,6 +342,7 @@ ALL_MIGRATIONS: list[Migration] = [
     _V9_STUDENT_DOCUMENTS,
     _V10_NOTES_AND_SETTINGS,
     _V11_SIGN_LEXICON,
+    _V12_TRANSLATED_BY,
 ]
 CURRENT_SCHEMA_VERSION = len(ALL_MIGRATIONS)
 

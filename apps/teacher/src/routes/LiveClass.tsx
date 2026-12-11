@@ -208,6 +208,9 @@ export function LiveClass() {
 function ClassNotesButton({ sessionId }: { sessionId: number }) {
   const [state, setState] = useState<'idle' | 'working' | 'done'>('idle');
   const [error, setError] = useState<string | null>(null);
+  const [cloud, setCloud] = useState(false);
+  const cloudStatus = useAsync((signal) => api.cloud(signal), 'cloud-notes');
+  const cloudOn = cloudStatus.state.status === 'success' && cloudStatus.state.data.enabled.notes;
   if (state === 'done')
     return <p>Notes are ready. Students see them on the chapter page, labelled as AI notes.</p>;
   return (
@@ -219,7 +222,7 @@ function ClassNotesButton({ sessionId }: { sessionId: number }) {
         onClick={() => {
           setState('working');
           setError(null);
-          api.classNotes(sessionId).then(
+          api.classNotes(sessionId, cloudOn && cloud).then(
             () => {
               setState('done');
             },
@@ -230,8 +233,24 @@ function ClassNotesButton({ sessionId }: { sessionId: number }) {
           );
         }}
       >
-        {state === 'working' ? 'Making notes…' : 'Make class notes with the local AI'}
+        {state === 'working'
+          ? 'Making notes…'
+          : cloudOn && cloud
+            ? 'Make class notes with Grok (cloud)'
+            : 'Make class notes with the local AI'}
       </button>
+      {cloudOn && (
+        <label className="choice">
+          <input
+            type="checkbox"
+            checked={cloud}
+            onChange={(e) => {
+              setCloud(e.target.checked);
+            }}
+          />{' '}
+          Use Grok (Cloud · online): the transcript is sent to xAI
+        </label>
+      )}
       {error && <p className="field__error">{error}</p>}
     </>
   );

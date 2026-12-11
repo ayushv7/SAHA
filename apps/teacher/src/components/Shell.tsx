@@ -3,6 +3,7 @@ import { NavLink, Outlet, useLocation } from 'react-router';
 import { motion } from 'motion/react';
 import {
   BarChart3,
+  Cloud,
   FileText,
   Hand,
   LayoutDashboard,
@@ -28,6 +29,7 @@ const NAV = [
   { to: '/diagrams', label: 'Diagram review', icon: ScanEye },
   { to: '/insights', label: 'Class insights', icon: BarChart3 },
   { to: '/sign-lexicon', label: 'Sign lexicon', icon: Hand },
+  { to: '/ai-providers', label: 'AI providers', icon: Cloud },
 ];
 
 const THEMES: { value: ThemeSetting; label: string }[] = [

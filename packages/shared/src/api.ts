@@ -74,6 +74,8 @@ export interface Chunk {
   original_lang?: string | null;
   /** A number, unit or formula did not survive translation; check against the original. */
   needs_review?: boolean;
+  /** "Local model" or "Cloud · online (Grok)". */
+  translated_by?: string | null;
 }
 
 export interface TranscriptLine {
@@ -282,6 +284,8 @@ export interface StudentDocumentOptions {
   /** Installed Tesseract packs, e.g. ["eng", "hin"]; "auto" uses all of them. */
   ocr_languages: string[];
   translation: boolean;
+  /** The school turned on Grok translation; the student may choose it per upload. */
+  cloud_translation?: boolean;
   max_upload_bytes: number;
 }
 
@@ -598,4 +602,16 @@ export interface SignClip {
   gloss: string;
   url: string;
   verified_at: string;
+}
+
+/** Optional cloud model settings (teacher console). The key itself is never returned. */
+export type CloudFeature = 'translation' | 'notes';
+
+export interface CloudStatus {
+  configured: boolean;
+  key_last4: string | null;
+  model: string | null;
+  enabled: Record<CloudFeature, boolean>;
+  label: string;
+  log: { feature: string; enabled: boolean; by: string; at: number }[];
 }

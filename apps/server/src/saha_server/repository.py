@@ -177,13 +177,20 @@ class Repository:
         return (row is not None, row["owner_hash"] if row else None)
 
     def set_chunk_translation(
-        self, chunk_id: int, text: str, original: str, lang: str, *, needs_review: bool
+        self,
+        chunk_id: int,
+        text: str,
+        original: str,
+        lang: str,
+        *,
+        needs_review: bool,
+        translated_by: str,
     ) -> None:
         with self.db.connect() as conn:
             conn.execute(
                 "UPDATE chunks SET text = ?, original_text = ?, original_lang = ?,"
-                " needs_review = ? WHERE id = ?",
-                (text, original, lang, int(needs_review), chunk_id),
+                " needs_review = ?, translated_by = ? WHERE id = ?",
+                (text, original, lang, int(needs_review), translated_by, chunk_id),
             )
 
     def student_documents_before(self, cutoff_iso: str | None) -> list[int]:
@@ -209,7 +216,7 @@ class Repository:
             ).fetchall()
             chunks = conn.execute(
                 "SELECT id, source, page, text, original_text AS original, original_lang,"
-                " needs_review FROM chunks WHERE chapter_id = ?"
+                " needs_review, translated_by FROM chunks WHERE chapter_id = ?"
                 " ORDER BY position, id",
                 (chapter_id,),
             ).fetchall()
@@ -249,7 +256,7 @@ class Repository:
                 return (False, None, [])
             rows = conn.execute(
                 "SELECT id, source, page, text, original_text AS original, original_lang,"
-                " needs_review FROM chunks WHERE chapter_id = ?"
+                " needs_review, translated_by FROM chunks WHERE chapter_id = ?"
                 " ORDER BY position, id",
                 (chapter_id,),
             ).fetchall()

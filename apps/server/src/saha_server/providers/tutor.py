@@ -347,6 +347,7 @@ def _http_json(
     path: str,
     payload: dict[str, Any] | None,
     timeout: float,
+    extra_headers: dict[str, str] | None = None,
 ) -> tuple[int, dict[str, Any]]:
     parsed = urlsplit(base_url)
     host = parsed.hostname
@@ -361,7 +362,7 @@ def _http_json(
         else http.client.HTTPConnection(host, port, timeout=timeout)
     )
     body = json.dumps(payload).encode("utf-8") if payload is not None else None
-    headers = {"Accept": "application/json"}
+    headers = {"Accept": "application/json", **(extra_headers or {})}
     if body is not None:
         headers["Content-Type"] = "application/json"
     try:

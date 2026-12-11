@@ -1,4 +1,6 @@
 import type {
+  CloudFeature,
+  CloudStatus,
   SavedNotes,
   SignClip,
   SignLanguage,
@@ -141,8 +143,21 @@ export const api = {
     request<ChapterInsights>(`/api/teacher/insights/${chapterId}`, opt(signal)),
   uploadJob: (jobId: string, signal?: AbortSignal) =>
     request<UploadJobStatus>(`/api/teacher/chapters/jobs/${jobId}`, opt(signal)),
-  classNotes: (sessionId: number) =>
-    request<SavedNotes>(`/api/teacher/sessions/${sessionId}/notes`, { method: 'POST' }),
+  classNotes: (sessionId: number, cloud = false) =>
+    request<SavedNotes>(`/api/teacher/sessions/${sessionId}/notes${cloud ? '?cloud=true' : ''}`, {
+      method: 'POST',
+    }),
+  cloud: (signal?: AbortSignal) => request<CloudStatus>('/api/teacher/cloud', opt(signal)),
+  setCloudKey: (apiKey: string | null) =>
+    request<CloudStatus>('/api/teacher/cloud/key', json('PUT', { api_key: apiKey })),
+  cloudModels: () => request<string[]>('/api/teacher/cloud/models'),
+  setCloudModel: (model: string) =>
+    request<CloudStatus>('/api/teacher/cloud/model', json('PUT', { model })),
+  setCloudFeature: (feature: CloudFeature, enabled: boolean, disclosureAccepted: boolean) =>
+    request<CloudStatus>(
+      `/api/teacher/cloud/features/${feature}`,
+      json('PUT', { enabled, disclosure_accepted: disclosureAccepted }),
+    ),
   studentRecording: (signal?: AbortSignal) =>
     request<{ allowed: boolean }>('/api/teacher/settings/student-recording', opt(signal)),
   setStudentRecording: (allowed: boolean) =>

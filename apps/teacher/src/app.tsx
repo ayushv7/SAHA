@@ -4,6 +4,7 @@ import { AuthGate } from './components/AuthGate';
 import { PageHeader } from './components/PageHeader';
 import { Shell } from './components/Shell';
 import { usePrefs } from './stores/prefs';
+import { AiProviders } from './routes/AiProviders';
 import { Dashboard } from './routes/Dashboard';
 import { DiagramReview } from './routes/DiagramReview';
 import { Insights } from './routes/Insights';
@@ -42,6 +43,7 @@ export const routes = [
       { path: 'diagrams', element: <DiagramReview /> },
       { path: 'insights', element: <Insights /> },
       { path: 'sign-lexicon', element: <SignLexicon /> },
+      { path: 'ai-providers', element: <AiProviders /> },
       { path: '*', element: <NotFound /> },
     ],
   },

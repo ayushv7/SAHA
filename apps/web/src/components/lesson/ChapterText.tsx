@@ -4,6 +4,7 @@ import { Empty } from '../Status';
 import { chapterSections, chunkAnchor } from './chapterSections';
 
 export const CITED_SPAN_ID = 'cited-span';
+const CLOUD_LABEL = 'Cloud · online (Grok)';
 
 interface ChapterTextProps {
   chunks: Chunk[];
@@ -51,7 +52,9 @@ function Original({ chunk }: { chunk: Chunk }) {
         {chunk.original}
       </p>
       <p className="field__hint">
-        Machine-translated by local AI — check important facts against the original.
+        {chunk.translated_by === CLOUD_LABEL
+          ? `Machine-translated by ${CLOUD_LABEL} — check important facts against the original.`
+          : 'Machine-translated by local AI — check important facts against the original.'}
         {chunk.needs_review && ' A number, unit or formula may have changed in translation.'}
       </p>
     </details>

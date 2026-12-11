@@ -111,6 +111,7 @@ function UploadForm({ options, onDone }: { options: StudentDocumentOptions; onDo
   const announce = useAnnouncer((s) => s.announce);
   const [file, setFile] = useState<File | null>(null);
   const [language, setLanguage] = useState('auto');
+  const [cloud, setCloud] = useState(false);
   const [job, setJob] = useState<UploadJobStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const busy = job !== null && (job.status === 'queued' || job.status === 'processing');
@@ -147,7 +148,7 @@ function UploadForm({ options, onDone }: { options: StudentDocumentOptions; onDo
       setError(`The file is larger than ${Math.floor(options.max_upload_bytes / 1048576)} MB.`);
       return;
     }
-    api.uploadDocument(file, language).then(
+    api.uploadDocument(file, language, options.cloud_translation === true && cloud).then(
       (started) => {
         announce(`Uploading ${file.name}.`);
         setJob(started);
@@ -203,6 +204,19 @@ function UploadForm({ options, onDone }: { options: StudentDocumentOptions; onDo
           ))}
         </select>
       </div>
+      {options.cloud_translation && (
+        <label className="choice">
+          <input
+            type="checkbox"
+            checked={cloud}
+            onChange={(e) => {
+              setCloud(e.target.checked);
+            }}
+          />{' '}
+          Translate with Grok (Cloud · online) instead of the local AI. Your document is sent to xAI
+          over the internet.
+        </label>
+      )}
       {error && (
         <p className="field__error" role="alert">
           {error}

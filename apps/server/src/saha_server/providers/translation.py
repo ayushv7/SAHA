@@ -73,19 +73,19 @@ class TranslationProvider(Protocol):
     async def translate(self, text: str, language: str) -> str: ...
 
 
-_SYSTEM = (
+SYSTEM = (
     "You translate school textbook passages into plain English for students. Translate the"
     " passage faithfully. Keep every number, unit, symbol, variable name and formula exactly as"
     " written, in Western digits. Do not add explanations. Reply only with the JSON object."
 )
-_SCHEMA = {
+SCHEMA = {
     "type": "object",
     "properties": {"english": {"type": "string"}},
     "required": ["english"],
 }
 
 
-class _Answer(BaseModel):
+class Answer(BaseModel):
     english: str
 
 
@@ -102,10 +102,10 @@ class OllamaTranslator:
             "stream": False,
             "think": False,
             "keep_alive": s.ollama_keep_alive,
-            "format": _SCHEMA,
+            "format": SCHEMA,
             "options": {"num_ctx": s.ollama_context_length, "temperature": 0.1},
             "messages": [
-                {"role": "system", "content": _SYSTEM},
+                {"role": "system", "content": SYSTEM},
                 {"role": "user", "content": f"Passage in {language}:\n{text}"},
             ],
         }
@@ -126,7 +126,7 @@ class OllamaTranslator:
             raise TranslationUnavailableError(f"The local model could not translate ({code}).")
         match = re.search(r"\{.*\}", content, re.DOTALL)
         try:
-            english = _Answer.model_validate_json(match.group(0) if match else content).english
+            english = Answer.model_validate_json(match.group(0) if match else content).english
         except ValueError as error:
             raise TranslationUnavailableError("The local model returned no translation.") from error
         if not english.strip():

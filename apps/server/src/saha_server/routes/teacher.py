@@ -46,6 +46,14 @@ from saha_server.lan import lan_address
 from saha_server.notes import RECORDING_SETTING, write_notes
 from saha_server.observability import probe_readiness
 from saha_server.pdf import UnreadablePdfError
+from saha_server.providers.cloud import (
+    CLOUD_LABEL,
+    CloudFeature,
+    CloudSettings,
+    CloudUnavailableError,
+    GrokClient,
+    GrokNotes,
+)
 from saha_server.providers.diagram import analyze_diagram_image, render_pdf_diagram_crop
 from saha_server.providers.speech import (
     AudioBusyError,
@@ -78,6 +86,11 @@ from saha_server.schemas import (
     ChapterDetail,
     ChapterFile,
     ChapterInsights,
+    CloudFeatureRequest,
+    CloudKeyRequest,
+    CloudLogEntry,
+    CloudModelRequest,
+    CloudStatus,
     CorrectLineRequest,
     Diagram,
     Overview,
@@ -666,13 +679,20 @@ async def upload_audio_chunk(
 
 
 @router.post("/api/teacher/sessions/{session_id}/notes")
-async def class_notes(request: Request, session_id: int) -> SavedNotes:
-    """AI notes from a class transcript; attached to the chapter, so students see them."""
+async def class_notes(request: Request, session_id: int, cloud: bool = False) -> SavedNotes:
+    """AI notes from a class transcript; attached to the chapter, so students see them.
+    `cloud=true` uses Grok, only if the school turned cloud notes on."""
     repo = repo_of(request)
     session = repo.session(session_id)
     if session is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Session not found.")
-    notes, dropped, model = await write_notes(request, repo.lines(session_id))
+    provider = None
+    if cloud:
+        client = CloudSettings(repo, settings_of(request)).client("notes")
+        if client is None:
+            raise HTTPException(status.HTTP_409_CONFLICT, "Cloud notes are turned off.")
+        provider = GrokNotes(client)
+    notes, dropped, model = await write_notes(request, repo.lines(session_id), provider)
     return repo.save_notes(
         owner_kind="teacher",
         owner_ref=None,
@@ -682,6 +702,65 @@ async def class_notes(request: Request, session_id: int) -> SavedNotes:
         model=model,
         dropped_points=dropped,
     )
+
+
+# ---------- AI providers: the optional cloud model (Spec2 §0.6) ----------
+
+
+def _cloud_status(request: Request) -> CloudStatus:
+    store = CloudSettings(repo_of(request), settings_of(request))
+    cfg = store.config()
+    return CloudStatus(
+        configured=cfg.api_key is not None,
+        key_last4=cfg.api_key[-4:] if cfg.api_key else None,
+        model=cfg.model,
+        enabled=cfg.enabled,
+        label=CLOUD_LABEL,
+        log=[CloudLogEntry.model_validate(e) for e in store.enable_log()],
+    )
+
+
+@router.get("/api/teacher/cloud")
+def cloud_status(request: Request) -> CloudStatus:
+    return _cloud_status(request)
+
+
+@router.put("/api/teacher/cloud/key")
+def set_cloud_key(request: Request, body: CloudKeyRequest) -> CloudStatus:
+    key = body.api_key.get_secret_value().strip() if body.api_key else None
+    CloudSettings(repo_of(request), settings_of(request)).set_key(key or None)
+    return _cloud_status(request)
+
+
+@router.get("/api/teacher/cloud/models")
+async def cloud_models(request: Request) -> list[str]:
+    """Model ids change often, so the teacher picks from xAI's current list."""
+    cfg = CloudSettings(repo_of(request), settings_of(request)).config()
+    if not cfg.api_key:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Enter an xAI API key first.")
+    try:
+        return await GrokClient(settings_of(request), cfg.api_key, "").models()
+    except CloudUnavailableError as error:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(error)) from error
+
+
+@router.put("/api/teacher/cloud/model")
+def set_cloud_model(request: Request, body: CloudModelRequest) -> CloudStatus:
+    CloudSettings(repo_of(request), settings_of(request)).set_model(body.model)
+    return _cloud_status(request)
+
+
+@router.put("/api/teacher/cloud/features/{feature}")
+def set_cloud_feature(
+    request: Request, feature: CloudFeature, body: CloudFeatureRequest
+) -> CloudStatus:
+    if body.enabled and not body.disclosure_accepted:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "Confirm the disclosure first: this sends student content to xAI.",
+        )
+    CloudSettings(repo_of(request), settings_of(request)).set_enabled(feature, body.enabled)
+    return _cloud_status(request)
 
 
 @router.get("/api/teacher/settings/student-recording")

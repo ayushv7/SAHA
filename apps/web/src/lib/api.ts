@@ -113,10 +113,11 @@ export const api = {
     request<StudentDocumentOptions>('/api/student/documents/options', signal ? { signal } : {}),
   documents: (signal?: AbortSignal) =>
     request<ChapterSummary[]>('/api/student/documents', signal ? { signal } : {}),
-  uploadDocument: (file: File, language: string) => {
+  uploadDocument: (file: File, language: string, cloud = false) => {
     const body = new FormData();
     body.set('file', file);
     body.set('language', language);
+    if (cloud) body.set('cloud', 'true');
     return request<UploadJobStatus>('/api/student/documents', { method: 'POST', body });
   },
   documentJob: (jobId: string, signal?: AbortSignal) =>

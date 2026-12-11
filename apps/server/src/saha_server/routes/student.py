@@ -28,6 +28,7 @@ from saha_server.limiters import BACKGROUND, INTERACTIVE
 from saha_server.notes import RECORDING_SETTING, write_notes
 from saha_server.observability import probe_readiness
 from saha_server.pdf import UnreadablePdfError
+from saha_server.providers.cloud import CloudSettings, GrokTranslator
 from saha_server.providers.sign import word_order_response
 from saha_server.providers.speech import (
     AudioBusyError,
@@ -255,6 +256,8 @@ def document_options(request: Request) -> StudentDocumentOptions:
         enabled=settings.student_uploads,
         ocr_languages=installed_ocr_languages(),
         translation=settings.translation != "off",
+        cloud_translation=CloudSettings(repo_of(request), settings).client("translation")
+        is not None,
         max_upload_bytes=settings.max_upload_bytes,
     )
 
@@ -272,10 +275,18 @@ async def upload_document(
     file: Annotated[UploadFile, File()],
     language: Annotated[str, Form(max_length=40)] = "auto",
     title: Annotated[str | None, Form(max_length=160)] = None,
+    cloud: Annotated[bool, Form()] = False,
 ) -> UploadJobStatus:
     settings = settings_of(request)
     if not settings.student_uploads:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Uploads are turned off on this server.")
+    translator = request.app.state.translator
+    if cloud:
+        # Only when the student asked for it and the school turned cloud translation on.
+        client = CloudSettings(repo_of(request), settings).client("translation")
+        if client is None:
+            raise HTTPException(status.HTTP_409_CONFLICT, "Cloud translation is turned off.")
+        translator = GrokTranslator(client)
 
     mine = _device(request, response)
     # By address, not cookie: a client that drops its cookie must not get a fresh allowance.
@@ -338,7 +349,7 @@ async def upload_document(
             ocr_language=ocr_language,
             owner_hash=mine,
             text=text,
-            translator=request.app.state.translator,
+            translator=translator,
             llm_limiter=request.app.state.llm_limiter,
         )
     )

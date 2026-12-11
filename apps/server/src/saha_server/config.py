@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
 
-from pydantic import Field, field_validator
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
@@ -84,6 +84,13 @@ class Settings(BaseSettings):
     translation: Literal["off", "ollama"] = "off"
     # Experimental machine sign view (Spec2 §0.4). ISL by default: SAHA targets Indian schools.
     sign_language: Literal["isl", "asl"] = "isl"
+    # Optional cloud model (xAI Grok), configured by the school in the teacher console; off by
+    # default and never a silent fallback. The key may also come from XAI_API_KEY.
+    xai_api_key: SecretStr | None = None
+    xai_base_url: str = "https://api.x.ai/v1"
+    xai_timeout_seconds: float = Field(default=60.0, gt=0.0, le=300.0)
+    # Encrypts stored API keys; generated into data/secret.key (mode 0600) when unset.
+    saha_secret_key: SecretStr | None = None
     student_uploads: bool = True
     student_upload_rate_per_hour: int = Field(default=20, ge=1, le=500)
     student_lesson_retention_days: int = Field(default=90, ge=1, le=3650)

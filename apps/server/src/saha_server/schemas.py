@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, SecretStr, field_validator
 
 from saha_server.ulr import UlrDocument, UlrSummary
 
@@ -86,6 +86,8 @@ class Chunk(BaseModel):
     original_lang: str | None = None
     # Numbers, units or formulas did not survive translation; check against the original.
     needs_review: bool = False
+    # "Local model" or "Cloud · online (Grok)" for a translated chunk.
+    translated_by: str | None = None
 
 
 class TranscriptLine(BaseModel):
@@ -410,6 +412,8 @@ class StudentDocumentOptions(BaseModel):
     # Installed Tesseract packs, e.g. ["eng", "hin"]; "auto" uses all of them.
     ocr_languages: list[str]
     translation: bool
+    # The school turned on Grok translation; a student may choose it per upload.
+    cloud_translation: bool = False
     max_upload_bytes: int
 
 
@@ -517,3 +521,36 @@ class SignClip(BaseModel):
     gloss: str
     url: str
     verified_at: str
+
+
+# ---- Optional cloud model (Spec2 §0.6). The key is write-only: never returned. ----
+
+
+class CloudLogEntry(BaseModel):
+    feature: str
+    enabled: bool
+    by: str
+    at: float
+
+
+class CloudStatus(BaseModel):
+    configured: bool
+    key_last4: str | None
+    model: str | None
+    enabled: dict[str, bool]
+    label: str
+    log: list[CloudLogEntry]
+
+
+class CloudKeyRequest(BaseModel):
+    # None or empty clears the key.
+    api_key: SecretStr | None = Field(default=None)
+
+
+class CloudModelRequest(BaseModel):
+    model: str = Field(min_length=1, max_length=120, pattern=r"^[A-Za-z0-9._:\-]+$")
+
+
+class CloudFeatureRequest(BaseModel):
+    enabled: bool
+    disclosure_accepted: bool = False

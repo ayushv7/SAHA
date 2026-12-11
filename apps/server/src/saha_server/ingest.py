@@ -167,7 +167,12 @@ async def translate_chapter(
         missing = kept_tokens_missing(chunk.text, english)
         flagged += bool(missing)
         repo.set_chunk_translation(
-            chunk.id, english, chunk.text, language, needs_review=bool(missing)
+            chunk.id,
+            english,
+            chunk.text,
+            language,
+            needs_review=bool(missing),
+            translated_by=translator.name,
         )
     return len(todo), flagged
 

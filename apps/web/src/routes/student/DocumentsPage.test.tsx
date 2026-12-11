@@ -134,3 +134,25 @@ describe('Machine-translated text', () => {
     await expectNoAxeViolations();
   });
 });
+
+describe('Cloud translation label', () => {
+  it('names Grok when the cloud model translated the text', async () => {
+    const chunk: Chunk = {
+      id: 2,
+      source: 'notes',
+      page: null,
+      text: 'Resistance is 4 Ω.',
+      original: 'प्रतिरोध 4 Ω है।',
+      original_lang: 'Hindi',
+      translated_by: 'Cloud · online (Grok)',
+    };
+    const user = userEvent.setup();
+    render(<ChapterText chunks={[chunk]} />);
+    await user.click(screen.getByText('Show original (Hindi)'));
+    expect(
+      screen.getByText(
+        'Machine-translated by Cloud · online (Grok) — check important facts against the original.',
+      ),
+    ).toBeVisible();
+  });
+});
