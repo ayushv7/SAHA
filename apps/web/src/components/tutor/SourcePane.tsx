@@ -1,4 +1,6 @@
 import { useEffect, useId, useRef } from 'react';
+import { motion } from 'motion/react';
+import { DURATION, SPRING } from '../../lib/motion';
 import type { ChapterDetail, Citation } from '@saha/shared';
 import { useCitation } from '../../stores/citation';
 import { ChapterText, CITED_SPAN_ID } from '../lesson/ChapterText';
@@ -36,7 +38,15 @@ export function SourcePane({ chapter, citation }: { chapter: ChapterDetail; cita
   }, [citation]);
 
   return (
-    <section ref={pane} className="source-pane" aria-labelledby={`${id}-title`} tabIndex={-1}>
+    <motion.section
+      ref={pane}
+      className="source-pane"
+      aria-labelledby={`${id}-title`}
+      tabIndex={-1}
+      initial={{ opacity: 0, x: 24 }}
+      animate={{ opacity: 1, x: 0 }}
+      transition={{ x: SPRING, opacity: { duration: DURATION.sm / 1000 } }}
+    >
       <div className="source-pane__header">
         <h2 id={`${id}-title`}>Source: {longLabel(citation)}</h2>
         <button
@@ -57,6 +67,6 @@ export function SourcePane({ chapter, citation }: { chapter: ChapterDetail; cita
       ) : (
         <ChapterText chunks={chapter.chunks} cited={citation} />
       )}
-    </section>
+    </motion.section>
   );
 }

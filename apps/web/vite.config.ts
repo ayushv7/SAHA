@@ -15,7 +15,7 @@ export default defineConfig({
         short_name: 'SAHA',
         description: 'Offline-first accessible learning for Indian schools.',
         theme_color: '#0A7F6F',
-        background_color: '#FAFAF7',
+        background_color: '#F8F6F1',
         display: 'standalone',
         start_url: '/',
         icons: [{ src: '/icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' }],

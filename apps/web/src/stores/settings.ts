@@ -2,10 +2,13 @@ import { create } from 'zustand';
 import { createJSONStorage, persist, type StateStorage } from 'zustand/middleware';
 import type { SupportId } from '../lib/alo';
 import type { PathwayId } from '../lib/pathways';
+import type { MotionSetting } from '../lib/motion';
+import type { ThemeSetting } from '@saha/ui/theme';
 
 export type TextSize = 'standard' | 'large' | 'x-large';
 export type Contrast = 'standard' | 'high';
 export type Spacing = 'standard' | 'wide';
+export type ReadingWidth = 'narrow' | 'standard' | 'wide';
 export type CaptionSize = 'standard' | 'large' | 'x-large';
 export type LessonMode = 'listen' | 'captions' | 'concept' | 'steps';
 
@@ -20,6 +23,7 @@ export interface LearnerProfile {
   textSize: TextSize;
   contrast: Contrast;
   spacing: Spacing;
+  readingWidth: ReadingWidth;
   captionSize: CaptionSize;
   /** Dyslexia-friendly display: wider spacing, shorter lines, no ruled lines. */
   dyslexia: boolean;
@@ -32,6 +36,10 @@ export interface LearnerProfile {
   lessonMode: LessonMode | null;
   /** Pre-written tutor answers appear word by word at reading pace (off with reduced motion). */
   typeOutAnswers: boolean;
+  /** Motion: auto follows the device and pathways; full, reduced or off are the learner's choice. */
+  motion: MotionSetting;
+  /** Light or dark paper; System follows the device. */
+  theme: ThemeSetting;
 }
 
 /** Kept for the many components that read display and speech settings. */
@@ -39,7 +47,7 @@ export type Settings = LearnerProfile;
 
 export type DisplaySettings = Pick<
   LearnerProfile,
-  'textSize' | 'contrast' | 'spacing' | 'captionSize' | 'dyslexia'
+  'textSize' | 'contrast' | 'spacing' | 'readingWidth' | 'captionSize' | 'dyslexia'
 >;
 
 interface ProfileStore extends LearnerProfile {
@@ -57,6 +65,7 @@ export const defaultProfile: LearnerProfile = {
   textSize: 'standard',
   contrast: 'standard',
   spacing: 'standard',
+  readingWidth: 'standard',
   captionSize: 'standard',
   dyslexia: false,
   readAloud: false,
@@ -64,6 +73,8 @@ export const defaultProfile: LearnerProfile = {
   voiceURI: null,
   lessonMode: null,
   typeOutAnswers: true,
+  motion: 'auto',
+  theme: 'system',
 };
 
 const PROFILE_KEY = 'saha.profile';
@@ -119,6 +130,7 @@ export function applySettings(settings: DisplaySettings, root: HTMLElement): voi
   root.dataset.textSize = settings.textSize;
   root.dataset.contrast = settings.contrast;
   root.dataset.spacing = settings.spacing;
+  root.dataset.readingWidth = settings.readingWidth;
   root.dataset.captionSize = settings.captionSize;
   root.dataset.dyslexia = String(settings.dyslexia);
 }

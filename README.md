@@ -11,15 +11,15 @@ This is a demo build. Some capabilities are **simulated**. They are labelled in 
 
 ## The MVP journey
 
-| Step                                                                      | In this build                                                                              |
-| ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| 1. Teacher uploads a chapter (PDF + notes)                                | Real: pypdf extraction, chunking, stored in SQLite                                         |
-| 2. Teacher starts a session; live captions on a second device             | Real delivery over a LAN WebSocket, QR join and device list; **simulated speech** (script) |
-| 3. Transcript and files appear in the student's chapter view              | Real                                                                                       |
-| 4. Screen reader + TTS setup, and caption/transcript setup                | Real: Listen and Captions views, browser text to speech, persistent settings               |
-| 5. Tutor answers grounded in the chapter, with sources                    | Real BM25 retrieval and exact citations; **simulated answers** (12 pre-written)            |
-| 6. Quiz, then disconnect: lesson and quiz still work                      | Real: service worker + IndexedDB, answers queue and sync when the server is back           |
-| 7. DiagramVoice: circuit by keyboard, spoken warning for unverified label | Real navigation, speech and spatial audio; **simulated extraction** (pre-verified graph)   |
+| Step                                                                      | In this build                                                                                                                          |
+| ------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| 1. Teacher uploads a chapter (PDF + notes)                                | Real: PyMuPDF ULR extraction + local Tesseract OCR on scanned pages, chunking, SQLite (see [docs/ULR_AND_OCR.md](docs/ULR_AND_OCR.md)) |
+| 2. Teacher starts a session; live captions on a second device             | Real delivery over a LAN WebSocket, QR join and device list; **simulated speech** (script)                                             |
+| 3. Transcript and files appear in the student's chapter view              | Real                                                                                                                                   |
+| 4. Screen reader + TTS setup, and caption/transcript setup                | Real: Listen and Captions views, browser text to speech, persistent settings                                                           |
+| 5. Tutor answers grounded in the chapter, with sources                    | Real BM25 retrieval and exact citations; **simulated answers** (12 pre-written)                                                        |
+| 6. Quiz, then disconnect: lesson and quiz still work                      | Real: service worker + IndexedDB, answers queue and sync when the server is back                                                       |
+| 7. DiagramVoice: circuit by keyboard, spoken warning for unverified label | Real navigation, speech and spatial audio; **simulated extraction** (pre-verified graph)                                               |
 
 ### Student-first pathways
 
@@ -50,15 +50,35 @@ run an axe accessibility check at each step.
 
 Each hard capability sits behind an interface. The provider is chosen in `apps/server/.env`.
 
-| Capability      | This build (simulated)                                | Next, real implementations                                                           |
-| --------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| Speech to text  | `SPEECH=scripted`: `ScriptedLecture`                  | Browser Web Speech (Chrome mic); Whisper on the school server                        |
-| Lesson tutor    | `TUTOR=cached`: `CachedAnswers` + real BM25 retrieval | Local LLM on the school server ("Local model"); Gemini or Groq when online ("Cloud") |
-| Diagram reading | `DIAGRAM=preverified`: `PreVerifiedGraph`             | Gemini Vision + OCR; its labels arrive unverified until a teacher checks them        |
-| Storage         | SQLite on the server, IndexedDB on devices (real)     | Sync of transcripts and progress between schools                                     |
+| Capability      | Default (simulated / fixture)                         | Real implementations (configured in `apps/server/.env`)                                                                                                                       |
+| --------------- | ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Speech to text  | `SPEECH=scripted`: `ScriptedLecture`                  | `SPEECH=whisper`: `WhisperSpeechProvider` ("Local Whisper", `faster-whisper` + Silero VAD; see [docs/LOCAL_SPEECH_SETUP.md](docs/LOCAL_SPEECH_SETUP.md))                      |
+| Lesson tutor    | `TUTOR=cached`: `CachedAnswers` + real BM25 retrieval | `TUTOR=ollama`: `OllamaTutor` ("Local model", grounded generation + SQLite citations + abstention; see [docs/LOCAL_AI_SETUP.md](docs/LOCAL_AI_SETUP.md))                      |
+| Diagram reading | `DIAGRAM=preverified`: `PreVerifiedGraph`             | `DIAGRAM=ocr` (local Tesseract OCR check) & optional `DIAGRAM=gemini` (`GEMINI_API_KEY`); `< 0.80` confidence or mismatches queue for teacher review of both labels and edges |
+| ULR & OCR       | Same pipeline on all uploads                          | PyMuPDF extraction + local Tesseract OCR (`eng`/`hin`/`eng+hin`) on scanned pages only + SQLite cache (see [docs/ULR_AND_OCR.md](docs/ULR_AND_OCR.md))                        |
+| Storage         | SQLite WAL + IndexedDB + Workbox PWA (real)           | Multi-school sync planned                                                                                                                                                     |
 
 Honesty rules (SPEC.md): offline AI is cached or local only; ISL means pre-recorded clips only;
 Braille needs compatible hardware. There are no testimonials, logos or user numbers.
+
+## Two servers
+
+SAHA runs as two servers on the school computer, sharing one SQLite database (WAL mode):
+
+| Server  | Address (example)          | Who uses it                   | What it can do                                                                                                              |
+| ------- | -------------------------- | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| Student | `http://192.168.1.20:8000` | Students, on the school Wi-Fi | The student app; read chapters, join classes, send quiz answers. Nothing else.                                              |
+| Teacher | `http://192.168.1.20:8001` | Teachers                      | The teacher console: upload, start and end classes, share files, correct transcripts, verify diagram labels, class insights |
+
+Teacher routes do not exist on the student server (tests check this). The teacher console asks for
+a **PIN on first run** (6 to 12 digits, stored as an argon2 hash). Logins use an httpOnly,
+SameSite=Strict cookie that lasts 8 hours, writes need a CSRF token, and failed logins back off.
+Set `SECURE_COOKIE=true` if the teacher server sits behind HTTPS. You can also keep port 8001
+off the student Wi-Fi with your firewall.
+
+**Forgot the PIN?** On the school computer, run `npm run teacher:reset-pin` (or
+`docker compose run --rm teacher saha-teacher reset-pin`). This clears the PIN and logs everyone
+out; the next visit to the console asks for a new one.
 
 ## Run it
 
@@ -70,8 +90,9 @@ cd apps/server && uv sync && cp .env.example .env && cd ../..
 npm run dev
 ```
 
-Open http://localhost:5173. For other devices, use the "Network" address that Vite prints. The
-service worker (offline reloads) only runs in a production build.
+This starts the student app on http://localhost:5173, the teacher console on
+http://localhost:5174, and both servers. QR codes in development point to the student app on
+port 5173. The service worker (offline reloads) only runs in a production build.
 
 ### School-server mode
 
@@ -79,18 +100,28 @@ service worker (offline reloads) only runs in a production build.
 LAN_HOST=192.168.1.20 docker compose up --build   # this machine's LAN address
 ```
 
-One container builds the PWA and serves it, the API and the caption WebSocket on port 8000. It
-prints the LAN URL on start, and data persists in the `saha-data` volume. `LAN_HOST` is needed
-because a container cannot see the host's network address; join links and the QR code use it.
+There are two services built from one image. The student service is on port 8000 and the teacher
+service on port 8001; data lives in the `saha-data` volume. `LAN_HOST` is needed because a
+container cannot see the host's network address, and join links and QR codes use it.
+
+### Look and feel
+
+Both apps have a **Theme** setting (System / Light / Dark) and a **Motion** setting (Full /
+Reduced / Off; Off is automatic with reduced-motion devices and the Focus & sensory pathway). On
+a computer with a mouse, cards tilt slightly toward the cursor and main buttons lean toward it;
+this is off with touch and whenever motion is not Full. See [DESIGN.md](DESIGN.md).
 
 ## Demo script
 
-1. **Teacher → Upload a chapter**: subject "Science", title "Electric circuits", PDF
-   `fixtures/chapter/electric-circuits.pdf`, notes `fixtures/chapter/electric-circuits-notes.md`.
-2. **Start a session** to open the teacher's classroom screen. Scan the QR code with a phone on the
-   same Wi-Fi, or enter the class code under **Classroom**. Captions appear word by word, and the phone shows up
+1. In the **teacher console** (port 8001; 5174 in dev), set a PIN, then **Upload**: subject
+   "Science", title "Electric circuits", drop `fixtures/chapter/electric-circuits.pdf` and add
+   the notes `fixtures/chapter/electric-circuits-notes.md`. The preview shows what was read.
+2. **Start a class with this chapter**. Scan the QR code with a phone on the same Wi-Fi, or
+   enter the class code under **Classroom** in the student app. The phone appears under
+   **Connected devices**, and the caption monitor shows each line. Captions appear word by word, and the phone shows up
    under **Connected devices**. Finished lines are announced to screen readers.
-3. Let the lecture finish or press **End session**. Open the chapter as a student: the transcript
+3. Let the lecture finish or press **End class**. Fix any line in **Transcripts**, and confirm
+   R2's label in **Diagram review**. Open the chapter as a student: the transcript
    is listed under "Class transcripts" with timestamps.
 4. On the chapter, switch **Lesson view** between _Listen_ (chapter text first; turn on read aloud
    and use Play/Next) and _Captions and transcripts_ (transcripts first, large, searchable).
@@ -150,7 +181,8 @@ other question gets "not covered" plus related passages. The tutor never generat
 
 - `npm run ci`: ESLint, Prettier, TypeScript, Vitest (unit, component and axe), Ruff, pytest and
   the production build.
-- `npm run e2e`: builds the app, starts the server on a fresh database and runs MVP steps 1–7 in
-  Chrome with axe (colour contrast included). CI runs both.
+- `npm run e2e`: builds both apps, starts both servers on a fresh database and runs MVP steps 1–7,
+  the pathway journey, the P7a checks and the teacher-console journey in Chrome with axe (colour
+  contrast included). CI runs both.
 
 Design: [DESIGN.md](DESIGN.md). Conventions for contributors and coding agents: [CLAUDE.md](CLAUDE.md).

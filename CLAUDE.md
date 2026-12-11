@@ -4,8 +4,9 @@ SPEC.md is the source of truth. Product facts come from /docs/*.pdf only; never 
 
 ## Layout
 
-- `apps/web`: React + Vite + TS strict PWA. Pages in `src/routes`, shared UI in `src/components`, logic in `src/lib` (keep it pure and unit-tested), zustand stores in `src/stores`.
-- `apps/server`: FastAPI + SQLite (uv). Routes in `api.py`, SQL only in `repository.py`, providers in `providers/`.
+- `apps/web`: student PWA (React + Vite + TS strict). Pages in `src/routes`, UI in `src/components`, pure logic in `src/lib`, zustand stores in `src/stores`. `apps/teacher`: teacher console, same stack.
+- `packages/ui`: design tokens/CSS, motion, theme, pointer effects, captions state, toasts, shared by both apps.
+- `apps/server`: FastAPI + SQLite (uv). Two apps (SPEC "Servers"): `create_student_app` (:8000) and `create_teacher_app` (:8001, PIN login). Routes in `routes/{read,student,teacher}.py`, SQL only in `repository.py`, providers in `providers/`. Teacher routes must never be mounted on the student app.
 - `packages/shared`: wire types. `apps/server/src/saha_server/schemas.py` mirrors them; change both together.
 - `fixtures/`: the only demo content (1 chapter, 1 lecture, …). Keep it small. After changing the PDF, notes or chunker, run `apps/server/scripts/export_fixture_chunks.py`.
 
@@ -22,8 +23,8 @@ SPEC.md is the source of truth. Product facts come from /docs/*.pdf only; never 
 
 ## Commands (from repo root)
 
-- `npm run dev`: web on :5173 (proxies /api, /ws, /files) plus the server on :8000.
+- `npm run dev`: student app :5173 and teacher console :5174, plus both servers (:8000, :8001).
 - `npm run ci`: lint, typecheck, Vitest, ruff, pytest, build. Run it before every commit.
 - `npm run e2e`: build, then Playwright MVP steps 1–7 with axe (uses installed Chrome locally).
 - `npm run format`: Prettier + ruff format.
-- `docker compose up`: school-server mode on :8000.
+- `docker compose up`: school-server mode, student :8000 and teacher :8001. `npm run teacher:reset-pin` clears the PIN.

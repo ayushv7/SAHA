@@ -57,7 +57,7 @@ export type TutorResult =
 
 export type TutorEvent =
   | { type: 'retrieval'; retrieval: RetrievalTrace }
-  | { type: 'token'; text: string }
+  | { type: 'token'; text: string; origin?: AnswerOrigin }
   | { type: 'done'; result: TutorResult };
 
 export interface AskOptions {

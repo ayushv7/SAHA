@@ -4,6 +4,8 @@ import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { routes } from './router';
 import { expectNoAxeViolations } from '../test/axe';
+import { useProfile } from '../stores/settings';
+import { useToasts } from '../stores/toast';
 import { fakeFetch } from '../test/fixtures';
 
 function renderAt(path: string) {
@@ -32,22 +34,20 @@ describe('app shell', () => {
     expect(await screen.findByText('Demo mode')).toBeInTheDocument();
   });
 
-  it('shows the empty state for teachers with no chapters', async () => {
-    vi.stubGlobal('fetch', vi.fn(fakeFetch({ '/api/chapters': [] })));
-    renderAt('/teacher');
-    expect(await screen.findByText('No chapters yet.')).toBeInTheDocument();
-    expect(document.title).toBe('Your chapters · SAHA');
-  });
-
-  it('shows an error state with retry when the server is down', async () => {
+  it('shows an error state with retry when the server is down and nothing is saved', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(() => Promise.reject(new TypeError('Failed to fetch'))),
     );
-    renderAt('/teacher');
+    renderAt('/learn/1');
     const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('Cannot reach the school server');
+    expect(alert).toHaveTextContent('not been opened on this device yet');
     expect(within(alert).getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  });
+
+  it('has no teacher area: /teacher is not a student page', () => {
+    renderAt('/teacher');
+    expect(screen.getByRole('heading', { level: 1, name: 'Page not found' })).toBeInTheDocument();
   });
 
   it('falls back to chapters saved on this device when the server is down', async () => {
@@ -94,16 +94,32 @@ describe('app shell', () => {
     expect(localStorage.getItem('saha.profile')).toContain('"dyslexia":true');
   });
 
-  it('opens settings in a dialog from any page and returns focus on close', async () => {
+  it('opens the profile sheet from the sidebar, applies pathways and returns focus', async () => {
     const user = userEvent.setup();
     renderAt('/');
-    const opener = screen.getByRole('button', { name: 'Settings' });
+    const opener = screen.getByRole('button', { name: /Your profile/ });
     await user.click(opener);
-    const dialog = screen.getByRole('dialog', { name: 'Settings' });
-    expect(dialog).toHaveAttribute('open');
-    await user.click(within(dialog).getByRole('button', { name: 'Close' }));
-    expect(dialog).not.toHaveAttribute('open');
+    const sheet = await screen.findByRole('dialog', { name: 'Your profile' });
+    await user.click(within(sheet).getByRole('checkbox', { name: /Reading/ }));
+    expect(useProfile.getState().pathways).toEqual(['reading']);
+    expect(
+      within(sheet).getByRole('region', { name: 'Preview of live captions' }),
+    ).toBeInTheDocument();
+    await user.click(within(sheet).getByRole('radio', { name: 'Off' }));
+    expect(document.documentElement.dataset.motion).toBe('off');
+    await user.click(within(sheet).getByRole('button', { name: 'Close' }));
+    expect(sheet).not.toHaveAttribute('open');
     expect(opener).toHaveFocus();
+    expect(useToasts.getState().toasts.map((t) => t.message)).toContain('Pathways updated.');
+  });
+
+  it('has no Settings button or teacher links in the student app', () => {
+    renderAt('/');
+    expect(screen.queryByRole('button', { name: 'Settings' })).toBeNull();
+    expect(screen.queryByRole('link', { name: /teacher/i })).toBeNull();
+    expect(screen.getByRole('navigation', { name: 'Main' })).toHaveTextContent(
+      /Classroom.*Self-Learning.*Pathways.*Progress/,
+    );
   });
 });
 
@@ -119,14 +135,12 @@ describe('accessibility (axe) on every route', () => {
   const pages: [string, string][] = [
     ['/', 'Learn your way, in class and after'],
     ['/about', 'Every student in the room can follow the lesson'],
+    ['/accessibility', 'Accessibility and privacy'],
     ['/classroom', 'Join your class'],
     ['/learn', 'Self-Learning'],
     ['/pathways', 'Pathways'],
     ['/pathways/reading', 'Reading'],
     ['/profile', 'Profile'],
-    ['/teacher', 'Your chapters'],
-    ['/teacher/upload', 'Upload a chapter'],
-    ['/teacher/session', 'Start a class session'],
     ['/learn/1', 'Electric circuits'],
     ['/learn/1/quiz', 'Practice quiz'],
     [

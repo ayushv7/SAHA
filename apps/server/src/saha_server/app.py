@@ -1,64 +1,147 @@
-"""Application factory."""
+"""Application factories: the student server and the teacher server (SPEC "Servers").
 
+Both open the same SQLite database (WAL mode). Teacher routes exist only on the teacher server.
+"""
+
+import asyncio
+import contextlib
 import logging
+import sqlite3
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, status
-from fastapi.responses import FileResponse
+from fastapi import Depends, FastAPI, HTTPException, Request, status
+from fastapi.responses import FileResponse, JSONResponse
 
-from saha_server.api import router
+from saha_server.auth import LoginLimiter, require_teacher
 from saha_server.config import Settings
 from saha_server.db import Database
 from saha_server.providers.diagram import create_diagram_extractor
-from saha_server.providers.speech import SpeechProvider, create_speech_provider
+from saha_server.providers.speech import AudioLimiter, SpeechProvider, create_speech_provider
 from saha_server.providers.tutor import create_tutor_provider
 from saha_server.quiz import QuizBank
 from saha_server.repository import Repository
-from saha_server.sessions import SessionHub
+from saha_server.routes import read, student, teacher
+from saha_server.sessions import SessionHub, SessionWatcher
+from saha_server.upload_jobs import UploadJobStore
 
 log = logging.getLogger(__name__)
 
 
-def create_app(
+def _shared_state(app: FastAPI, settings: Settings, repo: Repository) -> None:
+    app.state.settings = settings
+    app.state.repo = repo
+    app.state.tutor = create_tutor_provider(settings)
+    app.state.diagrams = create_diagram_extractor(settings)
+    app.state.quizzes = QuizBank.from_dir(settings.fixtures_dir / settings.quiz_dir)
+
+    @app.exception_handler(sqlite3.Error)
+    async def _database_error_handler(request: Request, exc: sqlite3.Error) -> JSONResponse:
+        log.exception(
+            "SQLite error on %s %s (db=%s): %s",
+            request.method,
+            request.url.path,
+            settings.database_path,
+            type(exc).__name__,
+        )
+        return JSONResponse(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            content={"detail": "Could not read data from the local database."},
+        )
+
+
+def create_student_app(
     settings: Settings | None = None,
     speech_factory: Callable[[], SpeechProvider] | None = None,
 ) -> FastAPI:
+    """Student server (:8000, open on the LAN): the student app, reads, joining and quiz sync."""
     settings = settings or Settings()
     db = Database(settings.database_path)
     repo = Repository(db)
     make_speech = speech_factory or (lambda: create_speech_provider(settings))
-    hub = SessionHub(repo, make_speech)
+    hub = SessionHub(repo, make_speech, poll_interval_s=min(settings.watch_interval_s, 0.25))
+    watcher = SessionWatcher(hub, settings.watch_interval_s)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        log.info("Initializing student DB at %s", settings.database_path.resolve())
         db.initialize()
+        # Classes left live by a previous run of this server have no caption runner any more.
         if ended := repo.end_orphaned_sessions():
-            log.warning("Ended %d session(s) left live by a previous run", ended)
+            log.warning("Ended %d class(es) left live by a previous run", ended)
+        watching = asyncio.create_task(watcher.run(), name="session-watcher")
         yield
+        watching.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await watching
         await hub.shutdown()
 
-    app = FastAPI(title="SAHA school server", lifespan=lifespan)
-    app.state.settings = settings
-    app.state.repo = repo
+    app = FastAPI(title="SAHA student server", lifespan=lifespan)
+    _shared_state(app, settings, repo)
     app.state.hub = hub
     app.state.speech_factory = make_speech
-    app.state.tutor = create_tutor_provider(settings)
-    app.state.diagrams = create_diagram_extractor(settings)
-    app.state.quizzes = QuizBank.from_dir(settings.fixtures_dir / settings.quiz_dir)
-    app.include_router(router)
+    app.include_router(read.router)
+    app.include_router(student.router)
     if settings.web_dist is not None:
         _serve_web(app, settings.web_dist)
     return app
 
 
+def create_teacher_app(
+    settings: Settings | None = None,
+    speech_factory: Callable[[], SpeechProvider] | None = None,
+) -> FastAPI:
+    """Teacher server (:8001): the teacher console and every write, behind the teacher PIN."""
+    settings = settings or Settings()
+    db = Database(settings.database_path)
+    repo = Repository(db)
+    make_speech = speech_factory or (lambda: create_speech_provider(settings))
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        log.info("Initializing teacher DB at %s", settings.database_path.resolve())
+        db.initialize()
+        yield
+        pending = list(app.state.upload_tasks)
+        for task in pending:
+            task.cancel()
+        for task in pending:
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+
+    app = FastAPI(title="SAHA teacher server", lifespan=lifespan)
+    _shared_state(app, settings, repo)
+    app.state.speech = make_speech()
+    app.state.audio_limiter = AudioLimiter(
+        settings.whisper_max_concurrent, settings.whisper_max_queue
+    )
+    app.state.limiter = LoginLimiter()
+    app.state.upload_jobs = UploadJobStore()
+    app.state.upload_tasks = set()
+    app.include_router(teacher.public)
+    app.include_router(teacher.router)
+    app.include_router(read.router, dependencies=[Depends(require_teacher)])
+    if settings.teacher_web_dist is not None:
+        _serve_web(app, settings.teacher_web_dist)
+    return app
+
+
 def _serve_web(app: FastAPI, dist: Path) -> None:
-    """Serves the built PWA, falling back to index.html for client-side routes."""
+    """Serves a built app, falling back to index.html for client-side routes."""
     root = dist.resolve()
     index = root / "index.html"
     if not index.is_file():
-        raise FileNotFoundError(f"WEB_DIST={dist} has no index.html; run npm run build first")
+        raise FileNotFoundError(f"{dist} has no index.html; run npm run build first")
+
+    # Unknown API paths are "not found" for every method (the page route below only does GET).
+    @app.api_route(
+        "/api/{rest:path}",
+        methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+        include_in_schema=False,
+    )
+    def unknown_api(rest: str) -> None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"No API route /api/{rest}")
 
     @app.get("/{path:path}", include_in_schema=False)
     def web(path: str) -> FileResponse:

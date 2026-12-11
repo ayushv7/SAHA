@@ -4,7 +4,7 @@ import type { VoiceOption } from '../lib/speech/engine';
 import { SPEECH_RATES, useSettings, type LessonMode, type Settings } from '../stores/settings';
 import { useAnnouncer } from '../stores/announcer';
 
-type ChoiceKey = 'textSize' | 'contrast' | 'spacing' | 'captionSize';
+type ChoiceKey = 'textSize' | 'contrast' | 'spacing' | 'readingWidth' | 'captionSize' | 'theme';
 
 interface Choice<K extends ChoiceKey> {
   key: K;
@@ -26,6 +26,15 @@ const captionSize: Choice<'captionSize'> = {
   hint: 'Live captions, on top of the text size.',
   options: [...SIZES],
 };
+const theme: Choice<'theme'> = {
+  key: 'theme',
+  legend: 'Theme',
+  options: [
+    { value: 'system', label: 'Same as this device' },
+    { value: 'light', label: 'Light' },
+    { value: 'dark', label: 'Dark' },
+  ],
+};
 const contrast: Choice<'contrast'> = {
   key: 'contrast',
   legend: 'Contrast',
@@ -40,6 +49,15 @@ const spacing: Choice<'spacing'> = {
   options: [
     { value: 'standard', label: 'Standard' },
     { value: 'wide', label: 'Wide' },
+  ],
+};
+const readingWidth: Choice<'readingWidth'> = {
+  key: 'readingWidth',
+  legend: 'Reading width',
+  options: [
+    { value: 'narrow', label: 'Focused (52 ch)' },
+    { value: 'standard', label: 'Standard (70 ch)' },
+    { value: 'wide', label: 'Wide (88 ch)' },
   ],
 };
 function RadioGroup<K extends ChoiceKey>({ choice }: { choice: Choice<K> }) {
@@ -265,10 +283,12 @@ export function SettingsPanel({ headingLevel = 2 }: { headingLevel?: 2 | 3 }) {
     <div className="settings-panel">
       <section aria-labelledby={`${id}-display`} className="form">
         <Heading id={`${id}-display`}>Display</Heading>
+        <RadioGroup choice={theme} />
         <RadioGroup choice={textSize} />
         <RadioGroup choice={contrast} />
         <DyslexiaSetting />
         <RadioGroup choice={spacing} />
+        <RadioGroup choice={readingWidth} />
         <RadioGroup choice={captionSize} />
       </section>
       <section aria-labelledby={`${id}-lessons`} className="form">

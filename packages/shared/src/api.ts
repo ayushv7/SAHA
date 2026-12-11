@@ -1,3 +1,5 @@
+import type { AnswerMode, AnswerOrigin } from './tutor';
+
 /** Wire types shared by the web client and the FastAPI server (snake_case mirrors the JSON). */
 
 export type ProviderKind = 'speech' | 'tutor' | 'diagram';
@@ -23,7 +25,8 @@ export interface ChapterSummary {
   created_at: string;
 }
 
-export type ChapterFileKind = 'pdf' | 'notes';
+/** shared: a file the teacher shared during a live class. */
+export type ChapterFileKind = 'pdf' | 'notes' | 'shared';
 
 export interface ChapterFile {
   id: number;
@@ -48,6 +51,8 @@ export interface TranscriptLine {
   text: string;
   /** Milliseconds from the start of the session. */
   offset_ms: number;
+  /** True once a teacher has corrected the line. */
+  corrected?: boolean;
 }
 
 export type SessionStatus = 'live' | 'ended';
@@ -71,6 +76,173 @@ export interface ChapterDetail extends ChapterSummary {
   files: ChapterFile[];
   chunks: Chunk[];
   transcripts: Transcript[];
+  ulr_summary?: UlrSummary | null;
+}
+
+export type ExtractionMethod =
+  'pymupdf-text' | 'tesseract-ocr' | 'pymupdf-table' | 'pymupdf-image' | 'heuristic' | 'empty';
+
+export type ContentOrigin = 'source' | 'derived';
+export type TextBlockKind = 'heading' | 'paragraph' | 'list_item' | 'caption' | 'note';
+export type UlrQuestionKind = 'exercise' | 'example' | 'activity' | 'inline';
+
+export interface UlrBoundingBox {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+export interface UlrProvenance {
+  page: number;
+  method: ExtractionMethod;
+  origin: ContentOrigin;
+  confidence: number;
+  uncertain: boolean;
+  uncertainty_reason?: string | null;
+  bbox?: UlrBoundingBox | null;
+  language?: string | null;
+  cached: boolean;
+}
+
+export interface UlrLearningObjective {
+  id: string;
+  text: string;
+  provenance: UlrProvenance;
+}
+
+export interface UlrTextBlock {
+  id: string;
+  kind: TextBlockKind;
+  text: string;
+  section_id?: string | null;
+  level?: number | null;
+  provenance: UlrProvenance;
+}
+
+export interface UlrSection {
+  id: string;
+  title: string;
+  level: number;
+  page_start: number;
+  page_end: number;
+  block_ids: string[];
+  provenance: UlrProvenance;
+}
+
+export interface UlrEquation {
+  id: string;
+  raw_text: string;
+  normalized?: string | null;
+  provenance: UlrProvenance;
+}
+
+export interface UlrTable {
+  id: string;
+  caption?: string | null;
+  headers: string[];
+  rows: string[][];
+  provenance: UlrProvenance;
+}
+
+export interface UlrFigure {
+  id: string;
+  reference_label: string;
+  caption?: string | null;
+  image_count: number;
+  component_ids: string[];
+  provenance: UlrProvenance;
+}
+
+export interface UlrDiagramComponent {
+  id: string;
+  figure_id: string;
+  label: string;
+  provenance: UlrProvenance;
+}
+
+export interface UlrRelationship {
+  id: string;
+  figure_id: string;
+  source_id: string;
+  target_id: string;
+  relation: string;
+  provenance: UlrProvenance;
+}
+
+export interface UlrQuestion {
+  id: string;
+  prompt: string;
+  kind: UlrQuestionKind;
+  provenance: UlrProvenance;
+}
+
+export interface UlrPageSummary {
+  page: number;
+  method: ExtractionMethod;
+  selectable_chars: number;
+  ocr_applied: boolean;
+  ocr_cached: boolean;
+  ocr_language?: string | null;
+  image_count: number;
+  confidence: number;
+  uncertain: boolean;
+  uncertainty_reason?: string | null;
+  text_preview: string;
+}
+
+export interface UlrSummary {
+  schema_version: string;
+  original_file_preserved: boolean;
+  ocr_language?: string | null;
+  total_pages: number;
+  ocr_pages: number;
+  cached_ocr_pages: number;
+  empty_pages: number;
+  uncertain_pages: number[];
+  section_count: number;
+  text_block_count: number;
+  equation_count: number;
+  table_count: number;
+  figure_count: number;
+  question_count: number;
+  learning_objective_count: number;
+  warnings: string[];
+}
+
+export interface UlrDocument {
+  schema_version: string;
+  chapter_id?: number | null;
+  subject: string;
+  title: string;
+  pdf_sha256: string;
+  original_filename: string;
+  original_file_preserved: boolean;
+  ocr_language?: string | null;
+  pages: UlrPageSummary[];
+  learning_objectives: UlrLearningObjective[];
+  sections: UlrSection[];
+  text_blocks: UlrTextBlock[];
+  equations: UlrEquation[];
+  tables: UlrTable[];
+  figures: UlrFigure[];
+  diagram_components: UlrDiagramComponent[];
+  relationships: UlrRelationship[];
+  questions: UlrQuestion[];
+  warnings: string[];
+}
+
+export interface UploadJobStatus {
+  job_id: string;
+  status: 'queued' | 'processing' | 'done' | 'error';
+  stage: 'queued' | 'reading' | 'ocr' | 'structuring' | 'saving' | 'done' | 'error';
+  current_page: number;
+  total_pages: number;
+  ocr_pages: number;
+  message: string;
+  chapter_id?: number | null;
+  chapter?: ChapterDetail | null;
+  error?: string | null;
 }
 
 export interface ApiError {
@@ -99,6 +271,55 @@ export interface TutorPack {
   answers: CachedAnswer[];
 }
 
+export interface TutorAskRequest {
+  question: string;
+  mode?: AnswerMode;
+  /** Optional passage IDs from browser search; validated against the database on the server. */
+  passage_ids?: number[];
+  diagram_id?: string | null;
+  follow_up_context?: string | null;
+}
+
+export interface TutorCitation {
+  chunk_id: number;
+  source: ChunkSource;
+  page: number | null;
+  start: number;
+  end: number;
+}
+
+export interface TutorAnswerSentence {
+  text: string;
+  citation: TutorCitation | null;
+}
+
+export interface TutorRetrievedPassage {
+  chunk_id: number;
+  source: ChunkSource;
+  page: number | null;
+  text: string;
+  relevance: number;
+  cited: boolean;
+}
+
+export interface TutorRetrievalTrace {
+  searched: number;
+  used: TutorRetrievedPassage[];
+}
+
+export interface TutorAskResponse {
+  kind: 'answer' | 'no-answer';
+  chapter_id: number;
+  origin: AnswerOrigin | null;
+  mode: AnswerMode;
+  format: 'paragraph' | 'steps';
+  sentences: TutorAnswerSentence[];
+  available_modes: AnswerMode[];
+  reason: 'off-topic' | 'uncovered' | null;
+  retrieval: TutorRetrievalTrace;
+  fallback_reason: string | null;
+}
+
 export interface QuizQuestion {
   id: string;
   topic: string;
@@ -108,6 +329,8 @@ export interface QuizQuestion {
   options: string[];
   answer_index: number;
   explanation: string;
+  hint?: string | null;
+  origin?: 'verified-fixture' | 'generated-ulr' | 'generated-local' | null;
 }
 
 export interface Quiz {
@@ -130,7 +353,30 @@ export interface SyncResult {
   rejected: { id: string; reason: string }[];
 }
 
-export type DiagramNodeKind = 'cell' | 'switch' | 'bulb' | 'resistor' | 'junction';
+export type DiagramNodeKind =
+  | 'battery'
+  | 'cell'
+  | 'resistor'
+  | 'ammeter'
+  | 'voltmeter'
+  | 'wire'
+  | 'junction'
+  | 'switch'
+  | 'bulb'
+  | 'lens'
+  | 'mirror'
+  | 'ray'
+  | 'axis'
+  | 'point'
+  | 'other';
+
+export type VerificationState =
+  'model-proposed' | 'ocr-checked' | 'teacher-verified' | 'cached-verified';
+
+export type DiagramDomain = 'circuit' | 'optics' | 'graph';
+
+export type DiagramOrigin =
+  'preverified' | 'model-proposed' | 'ocr-checked' | 'teacher-verified' | 'cached-verified';
 
 export interface DiagramNode {
   id: string;
@@ -146,6 +392,9 @@ export interface DiagramNode {
   verified: boolean;
   page: number;
   detail: string;
+  ocr_text?: string | null;
+  confidence?: number | null;
+  verification_state?: VerificationState | null;
 }
 
 export interface DiagramEdge {
@@ -154,6 +403,11 @@ export interface DiagramEdge {
   target: string;
   /** Bend points of the wire. */
   via: [number, number][];
+  connection_type?: string | null;
+  direction?: string | null;
+  confidence?: number | null;
+  verified?: boolean;
+  verification_state?: VerificationState | null;
 }
 
 export interface Diagram {
@@ -163,9 +417,74 @@ export interface Diagram {
   summary: string;
   nodes: DiagramNode[];
   edges: DiagramEdge[];
+  domain?: DiagramDomain;
+  origin?: DiagramOrigin;
 }
 
 export interface DiagramSet {
   extractor: ProviderStatus;
   diagrams: Diagram[];
+}
+
+// ---------- Teacher server ----------
+
+export interface TeacherHealth {
+  lan_host: string;
+  /** Port students use (the student app), for join links and the QR code. */
+  student_port: number;
+  pin_set: boolean;
+  speech?: ProviderStatus | null;
+}
+
+export interface AudioChunkResponse {
+  lines: TranscriptLine[];
+  retained: boolean;
+}
+
+export interface AuthStatus {
+  pin_set: boolean;
+  logged_in: boolean;
+  /** Sent on every write as X-CSRF-Token; only present when logged in. */
+  csrf_token: string | null;
+}
+
+export interface ReviewItem {
+  chapter_id: number;
+  chapter_title: string;
+  diagram_id: string;
+  diagram_title: string;
+  node_id: string;
+  label: string;
+  label_short: string;
+  page: number;
+  detail: string;
+  item_kind?: 'node' | 'edge';
+  edge_id?: string | null;
+  connection_type?: string | null;
+  confidence?: number | null;
+  ocr_text?: string | null;
+  reason?: string | null;
+}
+
+export interface TopicInsight {
+  topic: string;
+  answers: number;
+  correct: number;
+}
+
+/** Aggregate only: answers from every device together, never per student. */
+export interface ChapterInsights {
+  chapter_id: number;
+  chapter_title: string;
+  answers: number;
+  topics: TopicInsight[];
+}
+
+export interface Overview {
+  chapters: number;
+  classes_held: number;
+  answers: number;
+  correct: number;
+  live: SessionSummary | null;
+  recent: ChapterSummary[];
 }

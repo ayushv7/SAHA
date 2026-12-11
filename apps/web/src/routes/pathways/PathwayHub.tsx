@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router';
 import { listChapters } from '../../lib/offline/chapters';
 import { pathwayById, type Tool } from '../../lib/pathways';
 import { useAsync } from '../../lib/useAsync';
+import { StaggerItem, StaggerList } from '../../components/motion/Stagger';
 import { useAnnouncer } from '../../stores/announcer';
 import { useProfile } from '../../stores/settings';
 import { PageHeader } from '../../components/PageHeader';
@@ -10,7 +11,7 @@ import { NotFound } from '../NotFound';
 
 function ToolList({ tools, chapterId }: { tools: Tool[]; chapterId: number | null }) {
   return (
-    <ul className="tools">
+    <StaggerList className="tools">
       {tools.map((tool) => {
         const needsChapter = tool.tryHref.includes('{chapter}');
         const href =
@@ -18,16 +19,16 @@ function ToolList({ tools, chapterId }: { tools: Tool[]; chapterId: number | nul
             ? '/learn'
             : tool.tryHref.replace('{chapter}', String(chapterId));
         return (
-          <li key={tool.name} className="tool">
+          <StaggerItem key={tool.name} className="tool">
             <h3>{tool.name}</h3>
             <p>{tool.what}</p>
             <Link to={href}>
               Try it<span className="visually-hidden">: {tool.name}</span>
             </Link>
-          </li>
+          </StaggerItem>
         );
       })}
-    </ul>
+    </StaggerList>
   );
 }
 

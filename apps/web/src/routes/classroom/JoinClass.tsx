@@ -39,7 +39,7 @@ export function JoinClass() {
 
   return (
     <>
-      <PageHeader title="Join your class" eyebrow="Classroom">
+      <PageHeader title="Join your class" eyebrow="Classroom" transitionName="classroom">
         <p className="lede">
           Scan the QR code on your teacher’s screen with your camera, or type the class code.
         </p>

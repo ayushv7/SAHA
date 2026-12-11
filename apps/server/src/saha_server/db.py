@@ -1,9 +1,12 @@
 """SQLite access. Each call opens a short-lived connection; SQLite handles this cheaply."""
 
+import re
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
+
+_SHORT_QUOTED_RE = re.compile(r'\(\s*label\s*:\s*"([^"]+)"\s*\)', re.IGNORECASE)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS chapters (
@@ -67,7 +70,214 @@ MIGRATIONS: list[str] = [
     );
     CREATE INDEX quiz_attempts_chapter ON quiz_attempts(chapter_id);
     """,
+    # v4: split student/teacher servers. Devices following a class (written by the student server,
+    # read by the teacher console), teacher-verified diagram labels, teacher PIN and logins, and
+    # transcript corrections.
+    """
+    CREATE TABLE session_devices (
+        session_id INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+        device_id TEXT NOT NULL,
+        label TEXT NOT NULL,
+        joined_at TEXT NOT NULL,
+        PRIMARY KEY (session_id, device_id)
+    );
+    CREATE TABLE diagram_labels (
+        pdf_sha256 TEXT NOT NULL,
+        diagram_id TEXT NOT NULL,
+        node_id TEXT NOT NULL,
+        label TEXT NOT NULL,
+        label_short TEXT NOT NULL,
+        verified_at TEXT NOT NULL,
+        PRIMARY KEY (pdf_sha256, diagram_id, node_id)
+    );
+    CREATE TABLE teacher_pin (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        pin_hash TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    );
+    CREATE TABLE teacher_sessions (
+        token_hash TEXT PRIMARY KEY,
+        csrf_token TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        expires_at TEXT NOT NULL
+    );
+    ALTER TABLE transcript_lines ADD COLUMN corrected INTEGER NOT NULL DEFAULT 0;
+    -- Files gain the 'shared' kind (shared during a live class). SQLite cannot alter a CHECK,
+    -- so the table is rebuilt with every row kept.
+    CREATE TABLE files_v4 (
+        id INTEGER PRIMARY KEY,
+        chapter_id INTEGER NOT NULL REFERENCES chapters(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL CHECK (kind IN ('pdf', 'notes', 'shared')),
+        filename TEXT NOT NULL,
+        stored_name TEXT NOT NULL,
+        media_type TEXT NOT NULL,
+        size_bytes INTEGER NOT NULL
+    );
+    INSERT INTO files_v4 SELECT id, chapter_id, kind, filename, stored_name, media_type, size_bytes
+        FROM files;
+    DROP TABLE files;
+    ALTER TABLE files_v4 RENAME TO files;
+    """,
+    # 5: Universal Lesson Representation metadata and page-level OCR cache.
+    """
+    CREATE TABLE chapter_ulr (
+        chapter_id INTEGER PRIMARY KEY REFERENCES chapters(id) ON DELETE CASCADE,
+        schema_version TEXT NOT NULL,
+        ulr_json TEXT NOT NULL,
+        summary_json TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    );
+    CREATE TABLE page_ocr_cache (
+        cache_key TEXT PRIMARY KEY,
+        page_sha256 TEXT NOT NULL,
+        ocr_language TEXT NOT NULL,
+        dpi INTEGER NOT NULL,
+        text TEXT NOT NULL,
+        confidence REAL NOT NULL,
+        uncertain INTEGER NOT NULL DEFAULT 0,
+        uncertainty_reason TEXT,
+        blocks_json TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    );
+    CREATE INDEX page_ocr_cache_sha_idx ON page_ocr_cache(page_sha256);
+    """,
+    # 6: Extracted chapter diagrams (OCR/vision) and verified edge overrides.
+    """
+    CREATE TABLE chapter_diagrams (
+        pdf_sha256 TEXT NOT NULL,
+        diagram_id TEXT NOT NULL,
+        diagram_json TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (pdf_sha256, diagram_id)
+    );
+    CREATE TABLE diagram_edges (
+        pdf_sha256 TEXT NOT NULL,
+        diagram_id TEXT NOT NULL,
+        edge_id TEXT NOT NULL,
+        connection_type TEXT,
+        verified INTEGER NOT NULL DEFAULT 1,
+        verified_at TEXT NOT NULL,
+        PRIMARY KEY (pdf_sha256, diagram_id, edge_id)
+    );
+    """,
 ]
+
+
+def canonical_short_label(label: str) -> str:
+    """Derive a concise diagram canvas short label (<= 40 chars) from an existing label."""
+    cleaned = " ".join(label.split()).strip()
+    if not cleaned:
+        return ""
+    if quoted := _SHORT_QUOTED_RE.search(cleaned):
+        return quoted.group(1).strip()[:40]
+    if cleaned.lower().startswith("junction where"):
+        return ""
+    if len(cleaned) <= 40:
+        return cleaned
+    for sep in (",", ";", " — ", " - ", "("):
+        if sep in cleaned:
+            prefix = cleaned.split(sep, maxsplit=1)[0].strip()
+            if prefix and len(prefix) <= 40:
+                return prefix
+    truncated = cleaned[:39].rsplit(" ", maxsplit=1)[0].strip() or cleaned[:39]
+    return f"{truncated}…"
+
+
+def _repair_v6_schema(conn: sqlite3.Connection) -> None:
+    """v7: repair drifted v4/v6 databases missing diagram_labels.label_short or files 'shared'."""
+    label_cols = [r[1] for r in conn.execute("PRAGMA table_info(diagram_labels)").fetchall()]
+    if "label_short" not in label_cols:
+        existing_rows = conn.execute(
+            "SELECT pdf_sha256, diagram_id, node_id, label, verified_at FROM diagram_labels"
+        ).fetchall()
+        conn.execute(
+            """
+            CREATE TABLE diagram_labels_v7 (
+                pdf_sha256 TEXT NOT NULL,
+                diagram_id TEXT NOT NULL,
+                node_id TEXT NOT NULL,
+                label TEXT NOT NULL,
+                label_short TEXT NOT NULL,
+                verified_at TEXT NOT NULL,
+                PRIMARY KEY (pdf_sha256, diagram_id, node_id)
+            )
+            """
+        )
+        conn.executemany(
+            "INSERT INTO diagram_labels_v7"
+            " (pdf_sha256, diagram_id, node_id, label, label_short, verified_at)"
+            " VALUES (?, ?, ?, ?, ?, ?)",
+            [
+                (
+                    row[0],
+                    row[1],
+                    row[2],
+                    row[3],
+                    canonical_short_label(str(row[3])),
+                    row[4],
+                )
+                for row in existing_rows
+            ],
+        )
+        conn.execute("DROP TABLE diagram_labels")
+        conn.execute("ALTER TABLE diagram_labels_v7 RENAME TO diagram_labels")
+    else:
+        null_rows = conn.execute(
+            "SELECT pdf_sha256, diagram_id, node_id, label FROM diagram_labels"
+            " WHERE label_short IS NULL"
+        ).fetchall()
+        if null_rows:
+            conn.executemany(
+                "UPDATE diagram_labels SET label_short = ?"
+                " WHERE pdf_sha256 = ? AND diagram_id = ? AND node_id = ?",
+                [(canonical_short_label(str(row[3])), row[0], row[1], row[2]) for row in null_rows],
+            )
+
+    files_ddl_row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'files'"
+    ).fetchone()
+    if files_ddl_row is not None and "'shared'" not in str(files_ddl_row[0]):
+        conn.execute(
+            """
+            CREATE TABLE files_v7 (
+                id INTEGER PRIMARY KEY,
+                chapter_id INTEGER NOT NULL REFERENCES chapters(id) ON DELETE CASCADE,
+                kind TEXT NOT NULL CHECK (kind IN ('pdf', 'notes', 'shared')),
+                filename TEXT NOT NULL,
+                stored_name TEXT NOT NULL,
+                media_type TEXT NOT NULL,
+                size_bytes INTEGER NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            "INSERT INTO files_v7"
+            " SELECT id, chapter_id, kind, filename, stored_name, media_type, size_bytes FROM files"
+        )
+        conn.execute("DROP TABLE files")
+        conn.execute("ALTER TABLE files_v7 RENAME TO files")
+
+
+Migration = str | Callable[[sqlite3.Connection], None]
+ALL_MIGRATIONS: list[Migration] = [*MIGRATIONS, _repair_v6_schema]
+
+
+def _statements(script: str) -> list[str]:
+    """Splits a migration into single statements, so it can run inside one transaction."""
+    statements: list[str] = []
+    current = ""
+    for line in script.splitlines(keepends=True):
+        current += line
+        if sqlite3.complete_statement(current):
+            statements.append(current.strip())
+            current = ""
+    # A last statement may lack its semicolon (e.g. migration v2).
+    statements.append(current.strip())
+    return [s for s in statements if s]
+
+
+# Two processes share the file; wait for the other's write instead of failing at once.
+BUSY_TIMEOUT_S = 5.0
 
 
 class Database:
@@ -75,17 +285,32 @@ class Database:
         self.path = path
 
     def initialize(self) -> None:
+        """WAL mode and migrations. Safe when the student and teacher servers start together:
+        migrations run in one IMMEDIATE transaction, so only one process applies each."""
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        with self.connect() as conn:
+        conn = sqlite3.connect(self.path, timeout=BUSY_TIMEOUT_S, isolation_level=None)
+        try:
             conn.execute("PRAGMA journal_mode = WAL")
+            conn.execute("BEGIN IMMEDIATE")
             (version,) = conn.execute("PRAGMA user_version").fetchone()
-            for number, migration in enumerate(MIGRATIONS[version:], start=version + 1):
-                conn.executescript(migration)
+            for number, migration in enumerate(ALL_MIGRATIONS[version:], start=version + 1):
+                if callable(migration):
+                    migration(conn)
+                else:
+                    for statement in _statements(migration):
+                        conn.execute(statement)
                 conn.execute(f"PRAGMA user_version = {number}")
+            conn.execute("COMMIT")
+        except BaseException:
+            if conn.in_transaction:
+                conn.execute("ROLLBACK")
+            raise
+        finally:
+            conn.close()
 
     @contextmanager
     def connect(self) -> Iterator[sqlite3.Connection]:
-        conn = sqlite3.connect(self.path)
+        conn = sqlite3.connect(self.path, timeout=BUSY_TIMEOUT_S)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys = ON")
         try:

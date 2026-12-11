@@ -101,4 +101,30 @@ describe('chapter lesson modes', () => {
     expect(localStorage.getItem('saha.profile')).toContain('"lessonMode":"captions"');
     await expectNoAxeViolations();
   });
+
+  it('ConceptFlow provides reading ruler, spacing, pronunciation, explanations, and checkpoint', async () => {
+    const user = userEvent.setup();
+    await openChapter();
+    await user.click(screen.getByRole('radio', { name: 'ConceptFlow' }));
+
+    const rulerBtn = screen.getByRole('button', { name: 'Reading ruler' });
+    await user.click(rulerBtn);
+    expect(rulerBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(document.querySelector('.concept-flow--ruler')).toBeInTheDocument();
+
+    const spacingBtn = screen.getByRole('button', { name: 'Wide spacing' });
+    await user.click(spacingBtn);
+    expect(spacingBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(document.documentElement.dataset.spacing).toBe('wide');
+
+    await user.click(screen.getByRole('button', { name: 'Pronounce slowly' }));
+    expect(spoken.length).toBeGreaterThan(0);
+
+    await user.click(screen.getByRole('button', { name: 'Step by step' }));
+    expect(await screen.findByText(/Break this idea down:/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Checkpoint' }));
+    expect(screen.getByRole('region', { name: 'Comprehension checkpoint' })).toBeInTheDocument();
+    await expectNoAxeViolations();
+  });
 });

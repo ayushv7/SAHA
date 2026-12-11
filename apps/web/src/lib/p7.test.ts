@@ -4,7 +4,6 @@ import { pickShortQuiz } from './quiz/shortQuiz';
 import { CachedAnswersTutor, evidenceCoverage } from './tutor/cachedAnswers';
 import { migrateProfile, profileStorage } from '../stores/settings';
 import { parseClassCode } from '../routes/classroom/JoinClass';
-import { classCode } from '../routes/teacher/TeacherSession';
 import { sampleQuiz } from '../test/fixtures';
 import { chunkWith, sampleChunks, samplePack } from '../test/sampleChapter';
 
@@ -118,8 +117,7 @@ describe('tutor evidence', () => {
 });
 
 describe('class codes', () => {
-  it('formats and parses four-digit codes', () => {
-    expect(classCode(3)).toBe('0003');
+  it('parses the four-digit codes teachers show', () => {
     expect(parseClassCode(' 0003 ')).toBe(3);
     expect(parseClassCode('12-34')).toBe(1234);
     expect(parseClassCode('abc')).toBeNull();

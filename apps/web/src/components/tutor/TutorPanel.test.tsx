@@ -2,13 +2,15 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { TutorAskResponse } from '@saha/shared';
 import { routes } from '../../app/router';
 import { useAnnouncer } from '../../stores/announcer';
 import { useCitation } from '../../stores/citation';
+import { useNetwork } from '../../stores/network';
 import { useSettings } from '../../stores/settings';
 import { expectNoAxeViolations } from '../../test/axe';
-import { chapter, fakeFetch } from '../../test/fixtures';
-import { sampleChunks } from '../../test/sampleChapter';
+import { chapter, fakeFetch, health } from '../../test/fixtures';
+import { chunkWith, sampleChunks, samplePack } from '../../test/sampleChapter';
 
 const realChapter = { ...chapter, chunks: sampleChunks };
 
@@ -39,6 +41,8 @@ describe('tutor panel', () => {
 
   afterEach(() => {
     useCitation.getState().close({ restoreFocus: false });
+    useNetwork.getState().setDemo('online');
+    useNetwork.getState().setServerReachable(true);
     useSettings.getState().reset();
     vi.unstubAllGlobals();
   });
@@ -142,5 +146,121 @@ describe('tutor panel', () => {
     expect(
       within(tutor).getByText(`Searched ${sampleChunks.length} passages → no matches`),
     ).toBeInTheDocument();
+  });
+
+  it('renders Local model answers, hides AI tutor from Demo mode, and falls back offline', async () => {
+    const ohmChunk = chunkWith('V = IR');
+    const ohmStart = ohmChunk.text.indexOf("Ohm's law");
+    const localProvider = { kind: 'tutor' as const, name: 'Local model', simulated: false };
+    const localHealth = {
+      ...health,
+      providers: health.providers.map((p) => (p.kind === 'tutor' ? localProvider : p)),
+    };
+    const localPack = { ...samplePack, provider: localProvider };
+
+    const baseFetch = fakeFetch({
+      '/api/health': localHealth,
+      '/api/chapters/1': realChapter,
+      '/api/chapters/1/tutor': localPack,
+    });
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url === '/api/chapters/1/tutor/ask') {
+        const body = JSON.parse(typeof init?.body === 'string' ? init.body : '{}') as {
+          mode?: string;
+        };
+        const mode = (body.mode ?? 'standard') as 'standard' | 'simpler' | 'example' | 'steps';
+        const response: TutorAskResponse = {
+          kind: 'answer',
+          chapter_id: 1,
+          origin: 'local-model',
+          mode,
+          format: mode === 'steps' ? 'steps' : 'paragraph',
+          sentences: [
+            {
+              text:
+                mode === 'steps'
+                  ? 'Keep temperature constant and write V = IR.'
+                  : 'At constant temperature, current is proportional to voltage: V = IR.',
+              citation: {
+                chunk_id: ohmChunk.id,
+                source: 'pdf',
+                page: 2,
+                start: ohmStart,
+                end: ohmChunk.text.length,
+              },
+            },
+          ],
+          available_modes: ['standard', 'simpler', 'example', 'steps'],
+          reason: null,
+          retrieval: {
+            searched: sampleChunks.length,
+            used: [
+              {
+                chunk_id: ohmChunk.id,
+                source: 'pdf',
+                page: 2,
+                text: ohmChunk.text,
+                relevance: 1,
+                cited: true,
+              },
+            ],
+          },
+          fallback_reason: null,
+        };
+        return Promise.resolve(
+          new Response(JSON.stringify(response), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        );
+      }
+      return baseFetch(input, init);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const tutor = await openTutor();
+    const user = userEvent.setup();
+
+    // Demo mode badge no longer lists AI tutor as simulated, while simulated speech remains.
+    const demoSummary = screen.getByText('Demo mode');
+    await user.click(demoSummary);
+    expect(screen.queryByText(/AI tutor:/)).toBeNull();
+
+    expect(within(tutor).queryByText('Simulated')).toBeNull();
+    expect(within(tutor).getByText('Local model')).toBeInTheDocument();
+
+    await user.type(
+      within(tutor).getByRole('textbox', { name: 'Your question' }),
+      'Explain Ohm’s law{Enter}',
+    );
+    await within(tutor).findByText(/proportional to voltage: V = IR/);
+    expect(within(tutor).getByText('Generated on the school server.')).toBeInTheDocument();
+    expect(useAnnouncer.getState().message).toMatch(
+      /^Answer from local model:.*Sources: Page 2\.$/,
+    );
+
+    // Clicking the citation opens the exact sentence in the source view.
+    await user.click(within(tutor).getByRole('button', { name: 'Show source, p. 2' }));
+    const pane = screen.getByRole('region', { name: 'Source: Page 2' });
+    expect(within(pane).getByText(/^Ohm's law states that/, { selector: 'mark' })).toHaveFocus();
+    await user.keyboard('{Escape}');
+
+    // Switching to Step by step hits the backend with mode=steps.
+    const styles = within(tutor).getByRole('group', { name: 'Answer style' });
+    await user.click(within(styles).getByRole('button', { name: 'Step by step' }));
+    const step = await within(tutor).findByText('Keep temperature constant and write V = IR.');
+    expect(step.closest('ol')).toHaveClass('answer--steps');
+    await expectNoAxeViolations();
+
+    // Going offline falls back to browser MiniSearch + Cached · offline.
+    useNetwork.getState().setDemo('offline');
+    await within(tutor).findByText('Offline');
+    await user.type(
+      within(tutor).getByRole('textbox', { name: 'Your question' }),
+      'What is an electric current?{Enter}',
+    );
+    await within(tutor).findByText(/flow of electric charge/);
+    expect(within(tutor).getByText('Cached · offline')).toBeInTheDocument();
   });
 });

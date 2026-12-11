@@ -5,10 +5,11 @@ import '@fontsource/source-serif-4/600.css';
 import '@fontsource/source-serif-4/700.css';
 import '@fontsource/atkinson-hyperlegible/400.css';
 import '@fontsource/atkinson-hyperlegible/700.css';
-import './styles/tokens.css';
-import './styles/base.css';
-import './styles/components.css';
-import './styles/paper.css';
+import '@saha/ui/styles/tokens.css';
+import '@saha/ui/styles/base.css';
+import '@saha/ui/styles/components.css';
+import '@saha/ui/styles/paper.css';
+import '@saha/ui/styles/shell.css';
 import { router } from './app/router';
 
 const root = document.getElementById('root');

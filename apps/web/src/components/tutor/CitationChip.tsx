@@ -1,4 +1,6 @@
 import type { Citation } from '@saha/shared';
+import { motion } from 'motion/react';
+import { SPRING } from '../../lib/motion';
 import { useCitation } from '../../stores/citation';
 import { longLabel, shortLabel } from './citationLabel';
 
@@ -11,8 +13,10 @@ export function CitationChip({ citation }: { citation: Citation }) {
     open.start === citation.start &&
     open.end === citation.end;
   return (
-    <button
+    <motion.button
       type="button"
+      whileTap={{ scale: 1.12 }}
+      transition={SPRING}
       className="chip"
       aria-pressed={active}
       aria-label={`Show source, ${shortLabel(citation)}`}
@@ -22,6 +26,6 @@ export function CitationChip({ citation }: { citation: Citation }) {
       }}
     >
       {shortLabel(citation)}
-    </button>
+    </motion.button>
   );
 }

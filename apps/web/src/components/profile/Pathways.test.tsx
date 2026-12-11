@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -145,7 +145,9 @@ describe('classroom view per pathway', () => {
     );
     await expectNoAxeViolations();
     await userEvent.click(screen.getByRole('button', { name: 'Got it' }));
-    expect(screen.queryByText('Question asked:')).toBeNull();
+    await waitFor(() => {
+      expect(screen.queryByText('Question asked:')).toBeNull();
+    });
   });
 
   it('Focus & sensory: one line at a time with a Now marker', async () => {
@@ -154,7 +156,8 @@ describe('classroom view per pathway', () => {
     for (const m of finals('Good morning.', 'Today we start the chapter.')) socket.push(m);
     expect(document.querySelector('.captions__history')).toBeNull();
     expect(screen.getByText('Now:')).toBeInTheDocument();
-    expect(document.documentElement.dataset.motion).toBe('reduced');
+    // SPEC: motion is Off by default on the Focus & sensory pathway.
+    expect(document.documentElement.dataset.motion).toBe('off');
   });
 
   it('Reading: chunked lines with key terms marked', async () => {
@@ -269,5 +272,30 @@ describe('quiz per pathway', () => {
     );
     await user.keyboard('1');
     expect(screen.getByRole('radio', { name: 'A flow of electric charge' })).toBeChecked();
+  });
+
+  it('Low vision: a large question card; Deaf & HoH: written “Why” feedback', async () => {
+    choose('low-vision', 'deaf-hoh');
+    const user = userEvent.setup();
+    renderAt('/learn/1/quiz');
+    await screen.findByRole('heading', { level: 1, name: 'Practice quiz' });
+    expect(document.querySelector('.quiz')).toHaveClass('quiz--large');
+    await user.click(screen.getByRole('radio', { name: 'A flow of electric charge' }));
+    await user.click(screen.getByRole('button', { name: 'Check answer' }));
+    expect(await screen.findByText('Why:')).toBeInTheDocument();
+  });
+
+  it('Reading: the question in chunks with key terms; Focus: options one at a time', async () => {
+    choose('reading', 'focus');
+    const user = userEvent.setup();
+    renderAt('/learn/1/quiz?topic=Current');
+    await screen.findByRole('heading', { level: 1, name: 'Practise: Current' });
+    expect(document.querySelectorAll('.quiz__chunk').length).toBeGreaterThan(0);
+    const card = document.querySelector<HTMLElement>('.quiz');
+    if (!card) throw new Error('no quiz card');
+    expect(within(card).getAllByRole('radio')).toHaveLength(1);
+    await user.click(within(card).getByRole('button', { name: /Show the next option/ }));
+    expect(within(card).getAllByRole('radio')).toHaveLength(2);
+    await expectNoAxeViolations();
   });
 });

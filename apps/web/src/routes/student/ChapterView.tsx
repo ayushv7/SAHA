@@ -16,6 +16,7 @@ import { ConceptFlow } from '../../components/lesson/ConceptFlow';
 import { Magnifier } from '../../components/lesson/Magnifier';
 import { StepsView } from '../../components/lesson/StepsView';
 import { WhyThisIsOn } from '../../components/profile/WhyThisIsOn';
+import { ResizablePanes } from '../../components/layout/ResizablePanes';
 import { useCitation } from '../../stores/citation';
 import { useConnectivity } from '../../stores/network';
 import { PageHeader } from '../../components/PageHeader';
@@ -31,10 +32,21 @@ import { NotFound } from '../NotFound';
 
 function Files({ chapter, offline }: { chapter: ChapterDetail; offline: boolean }) {
   const id = useId();
+  const ulr = chapter.ulr_summary;
+  const needsPdfCheck = Boolean(
+    ulr && (ulr.ocr_pages > 0 || ulr.uncertain_pages.length > 0 || ulr.equation_count > 0),
+  );
   return (
     <section className="section" aria-labelledby={`${id}-files`}>
       <h2 id={`${id}-files`}>Files</h2>
       {offline && <p className="field__hint">Files you have downloaded before open offline too.</p>}
+      {needsPdfCheck && (
+        <p className="field__hint">
+          Original PDF kept for comparison
+          {ulr?.ocr_pages ? ` (${ulr.ocr_pages} scanned page(s) read via local OCR)` : ''}. Check
+          equations and figures against the PDF.
+        </p>
+      )}
       <ul className="record-list">
         {chapter.files.map((file) => (
           <li key={file.id}>
@@ -61,7 +73,7 @@ function SavedState({ bundle }: { bundle: LoadedBundle }) {
   );
 }
 
-function Chapter({ bundle }: { bundle: LoadedBundle }) {
+function Chapter({ bundle, onReload }: { bundle: LoadedBundle; onReload: () => void }) {
   const { chapter, tutor, quiz, diagrams } = bundle;
   const chosenView = useSettings((s) => s.lessonMode);
   const citation = useCitation((s) => s.open);
@@ -107,44 +119,69 @@ function Chapter({ bundle }: { bundle: LoadedBundle }) {
         </Notice>
       )}
       <ModeSwitch value={view} />
-      <div className={citation ? 'columns columns--split' : 'columns'}>
-        <div>
-          {citation && <SourcePane chapter={chapter} citation={citation} />}
-          {/* Hidden, not unmounted, so read-aloud position and searches survive the source view. */}
-          <div hidden={citation !== null} id="lesson">
-            {supports.on('vision-adapt') && (
-              <Magnifier chunks={chapter.chunks} containerId="lesson" />
-            )}
-            {view === 'listen' && (
-              <ListenView chapter={chapter} readAloudOn={supports.on('read-aloud')} />
-            )}
-            {view === 'captions' && <CaptionsView chapter={chapter} />}
-            {view === 'concept' && <ConceptFlow chunks={chapter.chunks} terms={terms} />}
-            {view === 'steps' && (
-              <StepsView
-                chunks={chapter.chunks}
-                checkpoints={supports.on('checkpoints')}
-                terms={terms}
-                onAskTutor={askTutor}
+      <ResizablePanes
+        storageKey="saha.panes.chapter"
+        defaults={[50, 30, 20]}
+        panes={[
+          {
+            label: 'lesson',
+            node: (
+              <>
+                {citation && <SourcePane chapter={chapter} citation={citation} />}
+                {/* Hidden, not unmounted, so read-aloud position and searches survive the source view. */}
+                <div hidden={citation !== null} id="lesson">
+                  {supports.on('vision-adapt') && (
+                    <Magnifier chunks={chapter.chunks} containerId="lesson" />
+                  )}
+                  {view === 'listen' && (
+                    <ListenView chapter={chapter} readAloudOn={supports.on('read-aloud')} />
+                  )}
+                  {view === 'captions' && <CaptionsView chapter={chapter} />}
+                  {view === 'concept' && (
+                    <ConceptFlow chunks={chapter.chunks} terms={terms} chapterId={chapter.id} />
+                  )}
+                  {view === 'steps' && (
+                    <StepsView
+                      chunks={chapter.chunks}
+                      checkpoints={supports.on('checkpoints')}
+                      terms={terms}
+                      onAskTutor={askTutor}
+                    />
+                  )}
+                </div>
+                <WhyThisIsOn supports={supports.inContext} />
+              </>
+            ),
+          },
+          {
+            label: 'tutor',
+            node: (
+              <TutorPanel
+                chapter={chapter}
+                pack={tutor}
+                defaultMode={supports.on('simpler-answers') ? 'simpler' : 'standard'}
+                voice={supports.on('voice-question')}
               />
-            )}
-          </div>
-          <WhyThisIsOn supports={supports.inContext} />
-        </div>
-        <aside aria-label="Tutor, progress, diagrams and files">
-          {supports.on('isl-slot') && <IslSlot />}
-          {supports.on('diagram-voice') && <DiagramsPanel chapterId={chapter.id} set={diagrams} />}
-          <TutorPanel
-            chapter={chapter}
-            pack={tutor}
-            defaultMode={supports.on('simpler-answers') ? 'simpler' : 'standard'}
-            voice={supports.on('voice-question')}
-          />
-          <ProgressPanel chapterId={chapter.id} quiz={quiz} />
-          {!supports.on('diagram-voice') && <DiagramsPanel chapterId={chapter.id} set={diagrams} />}
-          <Files chapter={chapter} offline={!server} />
-        </aside>
-      </div>
+            ),
+          },
+          {
+            label: 'progress and files',
+            node: (
+              <aside aria-label="Progress, diagrams and files">
+                {supports.on('isl-slot') && <IslSlot />}
+                <DiagramsPanel
+                  chapterId={chapter.id}
+                  set={diagrams}
+                  error={bundle.diagramError ?? null}
+                  onRetry={onReload}
+                />
+                <ProgressPanel chapterId={chapter.id} quiz={quiz} />
+                <Files chapter={chapter} offline={!server} />
+              </aside>
+            ),
+          },
+        ]}
+      />
     </>
   );
 }
@@ -164,5 +201,5 @@ export function ChapterView() {
   if (state.status === 'error') {
     return <ErrorState title="Could not load this chapter." error={state.error} onRetry={reload} />;
   }
-  return <Chapter bundle={state.data} />;
+  return <Chapter bundle={state.data} onReload={reload} />;
 }

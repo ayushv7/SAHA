@@ -5,15 +5,18 @@ import { ArchitectureDiagram } from '../components/landing/ArchitectureDiagram';
 import { HeroCaptions } from '../components/landing/HeroCaptions';
 
 const BUILD_STATUS: [string, string][] = [
-  ['Uploading a chapter and reading its PDF', 'Real'],
+  ['Uploading a chapter PDF, ULR extraction and local OCR', 'Real (PyMuPDF + local Tesseract OCR)'],
   [
     'Captions over the school network, saved transcripts',
-    'Real delivery; speech is a scripted lecture',
+    'Real WebSocket delivery; Scripted demo default or local faster-whisper',
   ],
-  ['Listen and Captions lesson views, read aloud, settings', 'Real'],
-  ['Tutor answers with sources', 'Real search and citations; answers are pre-written'],
-  ['Quiz that works offline, sync when back', 'Real'],
-  ['DiagramVoice', 'Real navigation and audio; the circuit graph is pre-verified'],
+  ['Listen, Captions, ConceptFlow, VisionAdapt, and settings', 'Real'],
+  [
+    'Tutor answers with sources',
+    'Real BM25 retrieval & citations; Cached offline default or local Ollama model',
+  ],
+  ['Quiz that works offline, ULR question fallback, sync when back', 'Real'],
+  ['DiagramVoice', 'Real navigation and audio; pre-verified or OCR/vision teacher-reviewed graphs'],
 ];
 
 /** How SAHA works: the original landing page, now one click from the student home. */
@@ -50,9 +53,6 @@ export function About() {
           <div className="button-row">
             <Link className="button" to="/">
               Start learning
-            </Link>
-            <Link className="button button--secondary" to="/teacher">
-              I am a teacher
             </Link>
           </div>
         </PageHeader>
@@ -106,8 +106,8 @@ export function About() {
             </tbody>
           </table>
           <p className="field__hint">
-            Text size, contrast, spacing and a dyslexia-friendly profile are in{' '}
-            <Link to="/settings">Settings</Link>.
+            Text size, contrast, spacing and pathways are in your <Link to="/profile">Profile</Link>
+            . Read our <Link to="/accessibility">Accessibility &amp; privacy commitments</Link>.
           </p>
         </aside>
       </div>

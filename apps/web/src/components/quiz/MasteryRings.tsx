@@ -1,5 +1,7 @@
 import { useId } from 'react';
 import { Link } from 'react-router';
+import { motion } from 'motion/react';
+import { DURATION } from '../../lib/motion';
 import type { TopicMastery } from '../../lib/quiz/mastery';
 import { reviseNext } from '../../lib/quiz/mastery';
 
@@ -11,13 +13,15 @@ function Ring({ m }: { m: TopicMastery }) {
     <li className="ring">
       <svg viewBox="0 0 48 48" width="48" height="48" aria-hidden="true">
         <circle className="ring__track" cx="24" cy="24" r={RADIUS} />
-        <circle
+        <motion.circle
           className="ring__fill"
           cx="24"
           cy="24"
           r={RADIUS}
           strokeDasharray={CIRCUMFERENCE}
-          strokeDashoffset={CIRCUMFERENCE * (1 - m.mastery)}
+          initial={{ strokeDashoffset: CIRCUMFERENCE }}
+          animate={{ strokeDashoffset: CIRCUMFERENCE * (1 - m.mastery) }}
+          transition={{ duration: DURATION.lg / 1000 }}
           transform="rotate(-90 24 24)"
         />
         <text x="24" y="28" textAnchor="middle" className="ring__text">

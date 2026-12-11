@@ -4,7 +4,6 @@ import {
   captionReducer,
   captionSocketUrl,
   initialCaptionState,
-  joinUrl,
   parseCaptionMessage,
   reconnectDelay,
 } from './captions';
@@ -86,18 +85,12 @@ describe('connection helpers', () => {
     expect([0, 1, 2, 3, 4, 10].map(reconnectDelay)).toEqual([500, 1000, 2000, 4000, 8000, 8000]);
   });
 
-  it('builds socket and join URLs', () => {
+  it('builds the caption socket URL with the device description', () => {
     expect(captionSocketUrl(7, { protocol: 'https:', host: 'saha.local' })).toBe(
-      'wss://saha.local/ws/sessions/7?role=student&device=',
+      'wss://saha.local/ws/sessions/7?device=',
     );
-    expect(
-      captionSocketUrl(7, { protocol: 'http:', host: '10.0.0.2:8000' }, 'teacher', 'Mac · Safari'),
-    ).toBe('ws://10.0.0.2:8000/ws/sessions/7?role=teacher&device=Mac+%C2%B7+Safari');
-    expect(joinUrl(7, '192.168.1.20', { protocol: 'http:', port: '5173' })).toBe(
-      'http://192.168.1.20:5173/classroom/7',
-    );
-    expect(joinUrl(7, '192.168.1.20', { protocol: 'http:', port: '' })).toBe(
-      'http://192.168.1.20/classroom/7',
+    expect(captionSocketUrl(7, { protocol: 'http:', host: '10.0.0.2:8000' }, 'Mac · Safari')).toBe(
+      'ws://10.0.0.2:8000/ws/sessions/7?device=Mac+%C2%B7+Safari',
     );
   });
 });

@@ -9,6 +9,8 @@ import type {
   SessionStatus,
   SessionSummary,
   SyncResult,
+  TutorAskRequest,
+  TutorAskResponse,
   TutorPack,
 } from '@saha/shared';
 
@@ -84,22 +86,21 @@ export const api = {
     request<ChapterDetail>(`/api/chapters/${id}`, signal ? { signal } : {}),
   tutorPack: (chapterId: number, signal?: AbortSignal) =>
     request<TutorPack>(`/api/chapters/${chapterId}/tutor`, signal ? { signal } : {}),
+  askTutor: (chapterId: number, body: TutorAskRequest, signal?: AbortSignal) =>
+    request<TutorAskResponse>(
+      `/api/chapters/${chapterId}/tutor/ask`,
+      jsonInit('POST', body, signal),
+    ),
   diagrams: (chapterId: number, signal?: AbortSignal) =>
     request<DiagramSet>(`/api/chapters/${chapterId}/diagrams`, signal ? { signal } : {}),
   quiz: (chapterId: number, signal?: AbortSignal) =>
     request<Quiz>(`/api/chapters/${chapterId}/quiz`, signal ? { signal } : {}),
   syncAttempts: (attempts: QuizAttempt[]) =>
     request<SyncResult>('/api/quiz-attempts', jsonInit('POST', attempts)),
-  uploadChapter: (form: FormData) =>
-    request<ChapterDetail>('/api/chapters', { method: 'POST', body: form }),
   sessions: (status: SessionStatus, signal?: AbortSignal) =>
     request<SessionSummary[]>(`/api/sessions?status=${status}`, signal ? { signal } : {}),
   session: (id: number, signal?: AbortSignal) =>
     request<SessionSummary>(`/api/sessions/${id}`, signal ? { signal } : {}),
-  startSession: (chapterId: number) =>
-    request<SessionSummary>('/api/sessions', jsonInit('POST', { chapter_id: chapterId })),
-  endSession: (id: number) =>
-    request<SessionSummary>(`/api/sessions/${id}/end`, { method: 'POST' }),
 };
 
 export function errorMessage(error: unknown): string {

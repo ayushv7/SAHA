@@ -3,15 +3,13 @@ import { AppShell } from './AppShell';
 import { RouteError } from './RouteError';
 import { Home } from '../routes/Home';
 import { About } from '../routes/About';
+import { AccessibilityPage } from '../routes/AccessibilityPage';
 import { NotFound } from '../routes/NotFound';
 import { ProfilePage } from '../routes/ProfilePage';
+import { ProgressPage } from '../routes/ProgressPage';
 import { JoinClass } from '../routes/classroom/JoinClass';
 import { PathwaysPage } from '../routes/pathways/PathwaysPage';
 import { PathwayHub } from '../routes/pathways/PathwayHub';
-import { TeacherHome } from '../routes/teacher/TeacherHome';
-import { UploadChapter } from '../routes/teacher/UploadChapter';
-import { StartSession } from '../routes/teacher/StartSession';
-import { TeacherSession } from '../routes/teacher/TeacherSession';
 import { StudentHome } from '../routes/student/StudentHome';
 import { ChapterView } from '../routes/student/ChapterView';
 import { LiveCaptions } from '../routes/student/LiveCaptions';
@@ -34,6 +32,7 @@ export const routes = [
         children: [
           { index: true, element: <Home /> },
           { path: 'about', element: <About /> },
+          { path: 'accessibility', element: <AccessibilityPage /> },
           { path: 'classroom', element: <JoinClass /> },
           { path: 'classroom/:sessionId', element: <LiveCaptions /> },
           { path: 'learn', element: <StudentHome /> },
@@ -43,10 +42,7 @@ export const routes = [
           { path: 'pathways', element: <PathwaysPage /> },
           { path: 'pathways/:pathwayId', element: <PathwayHub /> },
           { path: 'profile', element: <ProfilePage /> },
-          { path: 'teacher', element: <TeacherHome /> },
-          { path: 'teacher/upload', element: <UploadChapter /> },
-          { path: 'teacher/session', element: <StartSession /> },
-          { path: 'teacher/session/:sessionId', element: <TeacherSession /> },
+          { path: 'progress', element: <ProgressPage /> },
           { path: 'settings', element: <Navigate replace to="/profile" /> },
           { path: 'student', element: <Navigate replace to="/learn" /> },
           {

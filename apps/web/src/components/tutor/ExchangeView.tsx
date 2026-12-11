@@ -1,6 +1,8 @@
-import { useId, useRef } from 'react';
+import { useId, useRef, useState } from 'react';
 import type { AnswerMode, AnswerOrigin } from '@saha/shared';
 import { errorMessage } from '../../lib/api';
+import { getSpeechEngine } from '../../lib/speech/useReadAloud';
+import { useSettings } from '../../stores/settings';
 import { AnswerBody } from './AnswerBody';
 import { isActive, type Exchange } from './exchanges';
 import { OriginBadge } from './OriginBadge';
@@ -61,8 +63,32 @@ function ModeButtons({ exchange, onMode }: Pick<Props, 'exchange' | 'onMode'>) {
 
 export function ExchangeView({ exchange, origin, onStop, onMode }: Props) {
   const answerRef = useRef<HTMLDivElement>(null);
+  const [speaking, setSpeaking] = useState(false);
+  const rate = useSettings((s) => s.speechRate);
+  const voiceURI = useSettings((s) => s.voiceURI);
   const { question, status, retrieval, streamed, result } = exchange;
   const answered = result?.kind === 'answer' || status === 'streaming';
+  const speech = getSpeechEngine();
+
+  const toggleSpeak = () => {
+    if (!result || result.kind !== 'answer' || !speech.supported) return;
+    if (speaking) {
+      speech.cancel();
+      setSpeaking(false);
+      return;
+    }
+    setSpeaking(true);
+    speech.speak(result.sentences.map((s) => s.text).join(' '), {
+      rate,
+      voiceURI,
+      onEnd: () => {
+        setSpeaking(false);
+      },
+      onError: () => {
+        setSpeaking(false);
+      },
+    });
+  };
 
   return (
     <li className="exchange">
@@ -75,7 +101,7 @@ export function ExchangeView({ exchange, origin, onStop, onMode }: Props) {
         {status === 'searching' && <p className="status--loading">Searching the chapter…</p>}
         {(status === 'streaming' || status === 'stopped') && (
           <>
-            <OriginBadge origin={origin} />
+            <OriginBadge origin={exchange.origin ?? origin} />
             <p
               className={status === 'streaming' ? 'answer answer--streaming' : 'answer'}
               aria-busy={status === 'streaming'}
@@ -105,6 +131,16 @@ export function ExchangeView({ exchange, origin, onStop, onMode }: Props) {
         {status === 'done' && result?.kind === 'answer' && (
           <>
             <OriginBadge origin={result.origin} />
+            {speech.supported && (
+              <button
+                type="button"
+                className="chip chip--compact"
+                aria-pressed={speaking}
+                onClick={toggleSpeak}
+              >
+                {speaking ? 'Stop reading' : 'Read answer aloud'}
+              </button>
+            )}
             <AnswerBody answer={result} />
           </>
         )}

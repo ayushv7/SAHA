@@ -1,6 +1,8 @@
 import { useState, type CSSProperties } from 'react';
 import type { CaptionState, ConnectionStatus } from '../lib/captions';
 import { chunkLine } from '../lib/keyTerms';
+import { AnimatePresence, motion } from 'motion/react';
+import { DURATION, SPRING } from '../lib/motion';
 import { KeyTerms } from './KeyTerms';
 
 const CONNECTION_LABEL: Record<ConnectionStatus, string> = {
@@ -93,6 +95,7 @@ export function CaptionDisplay({
     <section aria-label="Live captions">
       <div className="captions__bar">
         <span className={connection === 'live' ? 'badge badge--live' : 'badge badge--muted'}>
+          {connection === 'live' && <span className="live-dot" aria-hidden="true" />}
           {CONNECTION_LABEL[connection]}
         </span>
         {config.zoom && (
@@ -120,40 +123,63 @@ export function CaptionDisplay({
           </span>
         )}
       </div>
-      {question && (
-        <div className="question-alert" role="status">
-          <p>
-            <strong>Question asked:</strong> {question.text}
-          </p>
-          <button
-            type="button"
-            className="button button--secondary button--compact"
-            onClick={() => {
-              setDismissed(question.seq);
+      <AnimatePresence>
+        {question && (
+          <motion.div
+            key={question.seq}
+            className="question-alert"
+            role="status"
+            initial={{ opacity: 0, y: -12 }}
+            animate={{
+              opacity: 1,
+              y: 0,
+              transition: { y: SPRING, opacity: { duration: DURATION.sm / 1000 } },
             }}
+            exit={{ opacity: 0, transition: { duration: DURATION.sm / 1000 } }}
           >
-            Got it
-          </button>
-        </div>
-      )}
+            <p>
+              <strong>Question asked:</strong> {question.text}
+            </p>
+            <button
+              type="button"
+              className="button button--secondary button--compact"
+              onClick={() => {
+                setDismissed(question.seq);
+              }}
+            >
+              Got it
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
       <div className={classes} style={{ '--caption-zoom': ZOOM_STEPS[zoom] } as CSSProperties}>
         {!config.oneLine && (
           <ol className="captions__history" aria-hidden="true">
             {history.map((line) => (
-              <li key={line.key}>
+              <motion.li
+                key={line.key}
+                layout="position"
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: DURATION.md / 1000 }}
+              >
                 <KeyTerms text={line.text} terms={terms} />
-              </li>
+              </motion.li>
             ))}
           </ol>
         )}
         {/* Visual only: partial words would flood a screen reader, so finished lines are announced below. */}
-        <p
+        <motion.p
+          key={latest?.seq ?? 0}
           className={`captions__current${partial ? ' captions__current--partial' : ''}`}
           aria-hidden="true"
+          initial={{ opacity: 0.4, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: DURATION.sm / 1000 }}
         >
           {config.oneLine && <span className="captions__now">Now: </span>}
           {current ? <KeyTerms text={current} terms={terms} /> : empty}
-        </p>
+        </motion.p>
       </div>
       {announce && (
         <div className="visually-hidden" aria-live="polite" aria-atomic="true">

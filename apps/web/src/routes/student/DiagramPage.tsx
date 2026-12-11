@@ -31,13 +31,25 @@ function Explorer({ bundle, diagram }: { bundle: LoadedBundle; diagram: Diagram 
     <>
       <PageHeader title={diagram.title} eyebrow={`DiagramVoice · ${chapter.title}`}>
         <p className="tutor__label">
-          {diagrams.extractor.simulated && (
+          {diagrams.extractor.simulated ? (
             <>
               <span className="badge badge--simulated">Simulated</span>{' '}
             </>
+          ) : (
+            <>
+              <span className="badge badge--local">{diagrams.extractor.name}</span>{' '}
+            </>
           )}
-          This circuit comes from a pre-verified graph of page {diagram.page}, not read from the PDF
-          image. Labels marked “?” have not been checked by a teacher.
+          {diagram.origin === 'cached-verified'
+            ? `Cached verified graph from page ${diagram.page} (available offline). `
+            : diagram.origin === 'teacher-verified'
+              ? `Teacher-verified graph of page ${diagram.page}. `
+              : diagram.origin === 'ocr-checked'
+                ? `OCR-checked graph of page ${diagram.page}. `
+                : diagram.origin === 'model-proposed'
+                  ? `Model-proposed graph of page ${diagram.page}. `
+                  : `This circuit comes from a pre-verified graph of page ${diagram.page}, not read from the PDF image. `}
+          Labels marked “?” have not been checked by a teacher.
         </p>
       </PageHeader>
       <div className={citation ? 'columns columns--split' : 'columns'}>
@@ -79,6 +91,20 @@ export function DiagramPage() {
     return <ErrorState title="Could not load the diagram." error={state.error} onRetry={reload} />;
   }
   const diagram = state.data.diagrams.diagrams.find((d) => d.id === diagramId);
+  if (!diagram && state.data.diagramError) {
+    return (
+      <>
+        <ErrorState
+          title="Could not load this diagram."
+          error={new Error(state.data.diagramError)}
+          onRetry={reload}
+        />
+        <p>
+          <Link to={`/learn/${chapterId}`}>Back to the chapter</Link>
+        </p>
+      </>
+    );
+  }
   if (!diagram) {
     return (
       <>

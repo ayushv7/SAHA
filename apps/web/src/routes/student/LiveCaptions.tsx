@@ -1,6 +1,8 @@
 import { useId, useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useOutletContext } from 'react-router';
 import type { SessionSummary } from '@saha/shared';
+import { SpeechBadge, speechOriginOf } from '@saha/ui/SpeechBadge';
+import type { ShellContext } from '../../app/shell-context';
 import { useSupports } from '../../lib/alo/useSupports';
 import { api } from '../../lib/api';
 import { formatBytes } from '../../lib/format';
@@ -48,6 +50,11 @@ function SharedFiles({ bundle }: { bundle: LoadedBundle }) {
 
 function Live({ session, bundle }: { session: SessionSummary; bundle: LoadedBundle | null }) {
   const id = useId();
+  const shell = useOutletContext<ShellContext | null>();
+  const speechProvider =
+    shell?.health.status === 'success'
+      ? shell.health.data.providers.find((p) => p.kind === 'speech')
+      : undefined;
   const captions = useCaptions(session.id);
   const supports = useSupports('classroom');
   const [announce, setAnnounce] = useState(true);
@@ -64,6 +71,7 @@ function Live({ session, bundle }: { session: SessionSummary; bundle: LoadedBund
   return (
     <>
       <PageHeader title={session.chapter_title} eyebrow={`Live class · ${session.subject}`} />
+      <SpeechBadge origin={speechOriginOf(speechProvider)} />
       <div className={config.primary ? 'classroom-live classroom-live--primary' : 'classroom-live'}>
         <div>
           <CaptionDisplay captions={captions} announce={announce} config={config} />

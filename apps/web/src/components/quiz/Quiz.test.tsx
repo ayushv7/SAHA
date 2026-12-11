@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { routes } from '../../app/router';
 import { useSync } from '../../lib/offline/sync';
 import { useAnnouncer } from '../../stores/announcer';
+import { useToasts } from '../../stores/toast';
 import { useCitation } from '../../stores/citation';
 import { useNetwork } from '../../stores/network';
 import { expectNoAxeViolations } from '../../test/axe';
@@ -62,12 +63,13 @@ describe('offline quiz', () => {
 
     expect(await screen.findByRole('heading', { level: 2, name: 'You got 1 of 2' })).toHaveFocus();
     expect(
-      await screen.findByText(
+      // Shown in the results and in the mastery side panel.
+      await screen.findAllByText(
         (_, el) =>
           el?.className === 'ring__label' && el.textContent === "Ohm's law: 1 of 2 correct",
       ),
-    ).toBeInTheDocument();
-    expect(screen.getByText(/Revise next:/)).toBeInTheDocument();
+    ).toHaveLength(2);
+    expect(screen.getAllByText(/Revise next:/)).toHaveLength(2);
     await expectNoAxeViolations();
   });
 
@@ -100,7 +102,7 @@ describe('offline quiz', () => {
     });
     expect(fetch).toHaveBeenCalledWith('/api/quiz-attempts', expect.anything());
     await waitFor(() => {
-      expect(useAnnouncer.getState().message).toBe(
+      expect(useToasts.getState().toasts.map((t) => t.message)).toContain(
         'All quiz answers are synced with the school server.',
       );
     });
@@ -117,6 +119,39 @@ describe('offline quiz', () => {
     expect(
       await screen.findByText(/^School LAN only \(demo network switch\)\./),
     ).toBeInTheDocument();
+    await expectNoAxeViolations();
+  });
+
+  it('shows hints, generated question origin, focus no-timer note, and revision advice', async () => {
+    const generatedQuiz = {
+      questions: [
+        {
+          id: 'gen-1',
+          topic: 'Current',
+          page: 1,
+          prompt: 'Which relation holds on page 1?',
+          options: ['I = Q / t', 'I = Q * t', 'I = Q + t', 'I = Q - t'],
+          answer_index: 0,
+          explanation: 'Page 1 states the relation: I = Q / t.',
+          hint: 'Look at how charge and time relate on page 1.',
+          origin: 'generated-ulr',
+        },
+      ],
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        fakeFetch({
+          '/api/chapters/1': realChapter,
+          '/api/chapters/1/quiz': generatedQuiz,
+        }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderAt('/learn/1/quiz');
+    expect(await screen.findByText('Generated from chapter')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Show hint' }));
+    expect(screen.getByText(/Hint: Look at how charge and time relate/)).toBeInTheDocument();
     await expectNoAxeViolations();
   });
 });
