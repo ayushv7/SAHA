@@ -12,7 +12,7 @@ SAHA is designed to run on a single Linux school machine serving students on por
    - Tesseract OCR + language packs (`eng`, optional `hin`)
    - `ollama` (listening strictly on `127.0.0.1:11434`)
 2. **Offline AI weights (install once while connected to setup network)**:
-   - Pull your chosen Ollama instruction model (`ollama pull qwen2.5:3b` or `qwen3.5:4b`).
+   - Pull your chosen Ollama instruction model (`ollama pull qwen3.5:4b-q4_K_M`; smoke-tested 2026-12-12).
    - Cache `faster-whisper-small` (`WHISPER_LOCAL_FILES_ONLY=true`) under `~/.cache/huggingface/hub` or `WHISPER_MODEL_PATH`.
 
 ---

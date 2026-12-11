@@ -16,6 +16,7 @@ import http.client
 import json
 import logging
 import re
+import time
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, Protocol
@@ -470,7 +471,10 @@ class OllamaTutor:
         timeout_seconds: float,
         keep_alive: str,
         fallback: CachedAnswers | None = None,
+        tags_cache_seconds: float = 30.0,
     ) -> None:
+        self.tags_cache_seconds = tags_cache_seconds
+        self._available_until = 0.0
         self.base_url = base_url.rstrip("/")
         self.model = model
         self.context_length = context_length
@@ -489,6 +493,7 @@ class OllamaTutor:
             timeout_seconds=settings.ollama_timeout_seconds,
             keep_alive=settings.ollama_keep_alive,
             fallback=fallback,
+            tags_cache_seconds=settings.ollama_tags_cache_seconds,
         )
 
     @property
@@ -499,7 +504,15 @@ class OllamaTutor:
         return self.fallback.answers_for(pdf_sha256) if self.fallback is not None else []
 
     async def check_available(self) -> tuple[bool, str | None]:
-        """Verifies that Ollama responds and the configured model is available locally."""
+        """Verifies that Ollama responds and the configured model is available locally.
+        A success is remembered for `tags_cache_seconds`; failures are never cached."""
+        if time.monotonic() < self._available_until:
+            return (True, None)
+        ok, detail = await self._check_tags()
+        self._available_until = time.monotonic() + self.tags_cache_seconds if ok else 0.0
+        return (ok, detail)
+
+    async def _check_tags(self) -> tuple[bool, str | None]:
         try:
             status_code, data = await asyncio.to_thread(
                 _http_json,
@@ -614,6 +627,8 @@ class OllamaTutor:
         payload = {
             "model": self.model,
             "stream": False,
+            # Qwen3.5 thinks by default; thinking adds latency and is never shown.
+            "think": False,
             "keep_alive": self.keep_alive,
             "format": _OLLAMA_RESPONSE_SCHEMA,
             "options": {
@@ -645,6 +660,7 @@ class OllamaTutor:
                 self.timeout_seconds,
             )
         except TutorUnavailableError as error:
+            self._available_until = 0.0
             return self._fallback_or_raise(
                 str(error),
                 chapter_id=chapter_id,

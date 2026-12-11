@@ -14,6 +14,7 @@ from fastapi import (
 )
 
 from saha_server.lan import lan_address
+from saha_server.limiters import INTERACTIVE
 from saha_server.observability import probe_readiness
 from saha_server.providers.tutor import TutorBusyError, TutorUnavailableError
 from saha_server.routes.deps import (
@@ -99,7 +100,7 @@ async def ask_tutor(request: Request, chapter_id: int, body: TutorAskRequest) ->
         else None
     )
     try:
-        async with request.app.state.tutor_limiter.slot():
+        async with request.app.state.llm_limiter.slot(INTERACTIVE):
             return await tutor_of(request).ask(
                 chapter_id,
                 body.question,

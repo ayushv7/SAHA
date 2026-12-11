@@ -68,12 +68,15 @@ class Settings(BaseSettings):
 
     # Local Ollama settings (used when TUTOR=ollama).
     ollama_base_url: str = "http://127.0.0.1:11434"
-    ollama_model: str = "qwen2.5:3b"
+    ollama_model: str = "qwen3.5:4b-q4_K_M"
     ollama_context_length: int = Field(default=4096, ge=512, le=131072)
     ollama_timeout_seconds: float = Field(default=30.0, gt=0.0, le=300.0)
     ollama_keep_alive: str = "5m"
     tutor_max_concurrent: int = Field(default=1, ge=1, le=8)
     tutor_max_queue: int = Field(default=6, ge=0, le=32)
+    # Shared by every local-LLM task (tutor, translation, notes, gloss); interactive goes first.
+    ollama_queue_timeout_seconds: float = Field(default=30.0, gt=0.0, le=600.0)
+    ollama_tags_cache_seconds: float = Field(default=30.0, ge=0.0, le=3600.0)
     tutor_rate_limit_per_minute: int = Field(default=30, ge=1, le=300)
 
     diagram: Literal["preverified", "ocr", "gemini"] = "preverified"

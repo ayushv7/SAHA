@@ -272,6 +272,9 @@ def test_complete_flow_and_modes_with_mocked_ollama(
         sent = mock_ollama.state.chat_requests[-1]
         assert sent["model"] == "qwen2.5:3b"
         assert sent["stream"] is False
+        assert sent["think"] is False
+        # Model availability is cached: several questions, one /api/tags call.
+        assert mock_ollama.state.tags_requests == 1
         assert sent["keep_alive"] == "10m"
         assert sent["options"]["num_ctx"] == 4096
         assert isinstance(sent["format"], dict)
@@ -671,6 +674,7 @@ def test_ollama_validates_allowlisted_tools_and_prod_refuses_cached_fallback(
         speech="whisper",
         tutor="ollama",
         ollama_base_url=mock_ollama.url,
+        ollama_model="qwen2.5:3b",
         diagram="ocr",
         ocr_enabled=True,
         data_dir=tmp_path / "prod-data",
@@ -698,7 +702,9 @@ def test_ollama_validates_allowlisted_tools_and_prod_refuses_cached_fallback(
         assert open_act["chunk_id"] != 999999
 
         # In production, if Ollama goes down, DO NOT silently serve cached fixture answers!
+        # (tags are cached, so the outage shows on the chat call itself)
         mock_ollama.state.tags_status = 503
+        mock_ollama.state.chat_status = 503
         down = student.post(
             f"/api/chapters/{chapter['id']}/tutor/ask",
             json={"question": "Explain Ohm's law"},

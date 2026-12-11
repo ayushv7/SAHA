@@ -45,6 +45,14 @@ def _shared_state(app: FastAPI, settings: Settings, repo: Repository, db: Databa
     app.state.tutor = create_tutor_provider(settings)
     app.state.diagrams = create_diagram_extractor(settings)
     app.state.quizzes = QuizBank.from_dir(settings.fixtures_dir / settings.quiz_dir)
+    # shortcut: one gate per process; the student and teacher servers each have their own, and
+    # Ollama queues between them. Upgrade to a cross-process queue if both get heavy LLM traffic.
+    app.state.llm_limiter = BoundedSlotLimiter(
+        settings.tutor_max_concurrent,
+        settings.tutor_max_queue,
+        lambda: TutorBusyError("The local model is busy with other questions. Try again shortly."),
+        wait_timeout_s=settings.ollama_queue_timeout_seconds,
+    )
 
     @app.exception_handler(sqlite3.Error)
     async def _database_error_handler(request: Request, exc: sqlite3.Error) -> JSONResponse:
@@ -156,11 +164,6 @@ def create_student_app(
     _shared_state(app, settings, repo, db)
     app.state.hub = hub
     app.state.speech_factory = make_speech
-    app.state.tutor_limiter = BoundedSlotLimiter(
-        settings.tutor_max_concurrent,
-        settings.tutor_max_queue,
-        lambda: TutorBusyError("The local model is busy with other questions. Try again shortly."),
-    )
     app.state.tutor_rate_limiter = SlidingWindowLimiter(
         max_requests=settings.tutor_rate_limit_per_minute, window_seconds=60.0
     )

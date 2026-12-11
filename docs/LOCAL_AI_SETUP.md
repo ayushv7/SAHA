@@ -12,11 +12,13 @@ SAHA is an offline-first, school-LAN platform. Real AI components run behind pro
 ### Install, select a model, start & stop Ollama
 
 1. Install Ollama from [ollama.com](https://ollama.com/) on the school server machine (or run `systemctl start ollama` on Linux).
-2. Preferred lightweight instruction model (or `qwen3.5:4b` / `qwen2.5:3b` depending on RAM):
+2. Default model: `qwen3.5:4b-q4_K_M` (3.3 GB; vision, tools and thinking capabilities). SAHA sends
+   `"think": false`. Smoke-tested on the developer machine on 2026-12-12: a one-sentence JSON answer took 4.7 s,
+   3.7 s of it model load. With less than 12 GB free RAM, try `qwen3.5:2b` and keep `TUTOR=cached` if it fails.
 
    ```sh
-   ollama pull qwen2.5:3b
-   ollama list
+   ollama pull qwen3.5:4b-q4_K_M
+   ollama show qwen3.5:4b-q4_K_M   # check Capabilities
    ```
 
 3. Start / stop / check health:
@@ -36,7 +38,7 @@ SAHA is an offline-first, school-LAN platform. Real AI components run behind pro
 ```env
 TUTOR=ollama
 OLLAMA_BASE_URL=http://127.0.0.1:11434
-OLLAMA_MODEL=qwen2.5:3b
+OLLAMA_MODEL=qwen3.5:4b-q4_K_M
 OLLAMA_CONTEXT_LENGTH=4096
 OLLAMA_TIMEOUT_SECONDS=30
 OLLAMA_KEEP_ALIVE=5m
