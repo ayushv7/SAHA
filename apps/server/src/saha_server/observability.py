@@ -6,6 +6,7 @@ import contextlib
 import http.client
 import json
 import logging
+import os
 import shutil
 import subprocess
 from collections.abc import Iterator
@@ -37,6 +38,22 @@ class RequestIdFilter(logging.Filter):
         return True
 
 
+class JsonFormatter(logging.Formatter):
+    """One JSON object per line, for journald and docker logs."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        entry = {
+            "ts": self.formatTime(record),
+            "level": record.levelname,
+            "logger": record.name,
+            "request_id": getattr(record, "request_id", "-"),
+            "message": record.getMessage(),
+        }
+        if record.exc_info:
+            entry["exc"] = self.formatException(record.exc_info)
+        return json.dumps(entry)
+
+
 def configure_logging() -> None:
     """Ensure server logs emit timestamp, level, correlation id, and logger consistently."""
     global _CONFIGURED_LOGGING
@@ -46,11 +63,7 @@ def configure_logging() -> None:
     root.setLevel(logging.INFO)
     if not root.handlers:
         handler = logging.StreamHandler()
-        handler.setFormatter(
-            logging.Formatter(
-                "%(asctime)s %(levelname)s [req=%(request_id)s] %(name)s: %(message)s"
-            )
-        )
+        handler.setFormatter(JsonFormatter())
         handler.addFilter(RequestIdFilter())
         root.addHandler(handler)
     _CONFIGURED_LOGGING = True
@@ -254,6 +267,9 @@ def probe_readiness(
 ) -> ReadinessResponse:
     """Gather truthful DB and provider diagnostics without mutating state or leaking secrets."""
     db_ok, schema_version, integrity = db.health_check()
+    writable_dir = settings.files_dir if settings.files_dir.exists() else settings.data_dir
+    if db_ok and not os.access(writable_dir, os.W_OK):
+        db_ok, integrity = False, "Files directory is not writable."
     db_health = DatabaseHealth(ok=db_ok, schema_version=schema_version, integrity=integrity)
 
     ocr_diag = _probe_ocr(settings)

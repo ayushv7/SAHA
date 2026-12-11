@@ -54,7 +54,14 @@ def health(request: Request) -> HealthResponse:
     )
 
 
+@router.get("/api/health/live")
+def live() -> dict[str, str]:
+    """Liveness: the process answers. Readiness is the route below."""
+    return {"status": "live"}
+
+
 @router.get("/api/ready")
+@router.get("/api/health/ready")
 def ready(request: Request, response: Response) -> ReadinessResponse:
     settings = settings_of(request)
     report = probe_readiness(

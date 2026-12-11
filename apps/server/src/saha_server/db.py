@@ -4,6 +4,7 @@ import re
 import sqlite3
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from functools import cache
 from pathlib import Path
 
 _SHORT_QUOTED_RE = re.compile(r'\(\s*label\s*:\s*"([^"]+)"\s*\)', re.IGNORECASE)
@@ -302,6 +303,74 @@ def _statements(script: str) -> list[str]:
     return [s for s in statements if s]
 
 
+def _apply_migrations(conn: sqlite3.Connection, version: int) -> None:
+    for number, migration in enumerate(ALL_MIGRATIONS[version:], start=version + 1):
+        if callable(migration):
+            migration(conn)
+        else:
+            for statement in _statements(migration):
+                conn.execute(statement)
+        conn.execute(f"PRAGMA user_version = {number}")
+
+
+_QUOTED_RE = re.compile(r"'([^']*)'")
+SchemaShape = dict[str, tuple[tuple[tuple[str, str, int, int], ...], frozenset[str]]]
+
+
+def schema_shape(conn: sqlite3.Connection) -> SchemaShape:
+    """Columns plus quoted literals per table. Literals stand in for CHECK lists such as
+    files.kind; shortcut: does not compare other CHECK or index text, extend if drift appears."""
+    shape: SchemaShape = {}
+    tables = conn.execute(
+        "SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
+    ).fetchall()
+    for name, sql in tables:
+        columns = tuple(
+            (str(c[1]), str(c[2]).upper(), int(c[3]), int(c[5]))
+            for c in conn.execute(f'PRAGMA table_info("{name}")')
+        )
+        shape[str(name)] = (columns, frozenset(_QUOTED_RE.findall(str(sql or ""))))
+    return shape
+
+
+@cache
+def expected_schema_shape() -> SchemaShape:
+    """The schema a fresh install reaches."""
+    conn = sqlite3.connect(":memory:", isolation_level=None)
+    try:
+        _apply_migrations(conn, 0)
+        return schema_shape(conn)
+    finally:
+        conn.close()
+
+
+def schema_drift(conn: sqlite3.Connection) -> list[str]:
+    """Human-readable differences between this database and a fresh install."""
+    issues: list[str] = []
+    (version,) = conn.execute("PRAGMA user_version").fetchone()
+    if version != CURRENT_SCHEMA_VERSION:
+        issues.append(f"user_version is {version}, expected {CURRENT_SCHEMA_VERSION}")
+    actual, expected = schema_shape(conn), expected_schema_shape()
+    for table in sorted(expected.keys() - actual.keys()):
+        issues.append(f"missing table {table}")
+    for table in sorted(actual.keys() - expected.keys()):
+        issues.append(f"unexpected table {table}")
+    for table in sorted(expected.keys() & actual.keys()):
+        (want_cols, want_lits), (have_cols, have_lits) = expected[table], actual[table]
+        want_names = {c[0]: c for c in want_cols}
+        have_names = {c[0]: c for c in have_cols}
+        for column in sorted(want_names.keys() - have_names.keys()):
+            issues.append(f"{table}: missing column {column}")
+        for column in sorted(have_names.keys() - want_names.keys()):
+            issues.append(f"{table}: unexpected column {column}")
+        for column in sorted(want_names.keys() & have_names.keys()):
+            if want_names[column] != have_names[column]:
+                issues.append(f"{table}.{column}: type/notnull/pk differ")
+        for literal in sorted(want_lits - have_lits):
+            issues.append(f"{table}: constraint lacks '{literal}'")
+    return issues
+
+
 # Two processes share the file; wait for the other's write instead of failing at once.
 BUSY_TIMEOUT_S = 5.0
 
@@ -321,13 +390,7 @@ class Database:
             conn.execute("PRAGMA foreign_keys = ON")
             conn.execute("BEGIN IMMEDIATE")
             (version,) = conn.execute("PRAGMA user_version").fetchone()
-            for number, migration in enumerate(ALL_MIGRATIONS[version:], start=version + 1):
-                if callable(migration):
-                    migration(conn)
-                else:
-                    for statement in _statements(migration):
-                        conn.execute(statement)
-                conn.execute(f"PRAGMA user_version = {number}")
+            _apply_migrations(conn, version)
             conn.execute("COMMIT")
         except BaseException:
             if conn.in_transaction:
@@ -344,10 +407,20 @@ class Database:
             with self.connect() as conn:
                 (version,) = conn.execute("PRAGMA user_version").fetchone()
                 (integrity,) = conn.execute("PRAGMA quick_check(1)").fetchone()
-            ok = str(integrity).lower() == "ok" and int(version) >= CURRENT_SCHEMA_VERSION
+                drift = schema_drift(conn)
+            ok = str(integrity).lower() == "ok" and not drift
+            if drift:
+                integrity = f"schema drift: {len(drift)} issue(s); run `saha-teacher check-db`"
             return (ok, int(version), str(integrity))
         except sqlite3.Error:
             return (False, 0, "Database check failed.")
+
+    def audit(self) -> list[str]:
+        """Schema drift against a fresh install; empty when clean."""
+        if not self.path.is_file():
+            return ["database file does not exist"]
+        with self.connect() as conn:
+            return schema_drift(conn)
 
     @contextmanager
     def connect(self) -> Iterator[sqlite3.Connection]:

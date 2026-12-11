@@ -37,7 +37,7 @@ def run_teacher() -> None:
     parser.add_argument(
         "command",
         nargs="?",
-        choices=["serve", "reset-pin", "backup", "restore", "prune"],
+        choices=["serve", "reset-pin", "backup", "restore", "prune", "check-db"],
         default="serve",
     )
     parser.add_argument("target", nargs="?", help="Input archive path for `restore`.")
@@ -53,6 +53,13 @@ def run_teacher() -> None:
         print("Teacher PIN cleared and everyone logged out.")  # noqa: T201
         print("Open the teacher console to set a new PIN.")  # noqa: T201
         return
+    if args.command == "check-db":
+        # Read-only: never migrates, so it can run against a live deployment.
+        drift = Database(settings.database_path).audit()
+        for issue in drift:
+            print(f"DRIFT: {issue}")  # noqa: T201
+        print("Schema clean." if not drift else f"{len(drift)} schema issue(s).")  # noqa: T201
+        raise SystemExit(1 if drift else 0)
     if args.command == "backup":
         stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
         dest = (

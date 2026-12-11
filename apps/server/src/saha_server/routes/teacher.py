@@ -146,7 +146,14 @@ def teacher_health(request: Request) -> TeacherHealth:
     )
 
 
+@public.get("/api/health/live")
+def live() -> dict[str, str]:
+    """Liveness: the process answers. Readiness is the route below."""
+    return {"status": "live"}
+
+
 @public.get("/api/teacher/ready")
+@public.get("/api/health/ready")
 def teacher_ready(request: Request, response: Response) -> ReadinessResponse:
     settings = settings_of(request)
     report = probe_readiness(

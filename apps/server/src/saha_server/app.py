@@ -12,11 +12,13 @@ import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from http import HTTPStatus
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from saha_server.auth import LoginLimiter, require_teacher
 from saha_server.config import Settings, validate_production_settings
@@ -55,7 +57,30 @@ def _shared_state(app: FastAPI, settings: Settings, repo: Repository, db: Databa
         )
         return JSONResponse(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            content={"detail": "Could not read data from the local database."},
+            content={
+                "detail": "Could not read data from the local database.",
+                "code": "database_error",
+            },
+        )
+
+    @app.exception_handler(StarletteHTTPException)
+    async def _http_error_handler(_request: Request, exc: StarletteHTTPException) -> JSONResponse:
+        code = HTTPStatus(exc.status_code).phrase.lower().replace(" ", "_").replace("-", "_")
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={"detail": exc.detail, "code": code},
+            headers=exc.headers,
+        )
+
+    @app.exception_handler(Exception)
+    async def _unhandled_error_handler(request: Request, exc: Exception) -> JSONResponse:
+        log.exception("Unhandled %s on %s %s", type(exc).__name__, request.method, request.url.path)
+        return JSONResponse(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            content={
+                "detail": "Something went wrong on the school server.",
+                "code": "internal_error",
+            },
         )
 
 

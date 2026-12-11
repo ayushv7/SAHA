@@ -16,7 +16,7 @@ from saha_server.providers.tutor import OllamaTutor
 from saha_server.repository import Repository
 from saha_server.schemas import QuizQuestion, UploadJobStatus
 from saha_server.upload_jobs import UploadJobStore
-from tests.conftest import CHAPTER_PDF, log_in_teacher, upload_chapter
+from tests.conftest import CHAPTER_PDF, log_in_teacher, make_settings, upload_chapter
 
 
 def test_production_env_refuses_simulated_providers(tmp_path: Path) -> None:
@@ -231,3 +231,32 @@ def test_tutor_rate_limit_enforces_429(tmp_path: Path) -> None:
         third = student.post(f"/api/chapters/{cid}/tutor/ask", json={"question": "Explain voltage"})
         assert third.status_code == 429
         assert "Retry-After" in third.headers
+
+
+def test_errors_carry_code_and_logs_hold_no_learner_content(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    import json
+    import logging
+
+    from saha_server.observability import JsonFormatter
+
+    learner_question = "my private question zebra-42"
+    pin = "482913"
+    caplog.set_level(logging.DEBUG)
+    with (
+        TestClient(create_student_app(make_settings(tmp_path))) as student,
+        TestClient(create_teacher_app(make_settings(tmp_path))) as teacher,
+    ):
+        missing = student.get("/api/chapters/999")
+        assert missing.status_code == 404
+        assert set(missing.json()) == {"detail", "code"}
+        assert missing.json()["code"] == "not_found"
+        student.post("/api/chapters/1/tutor/ask", json={"question": learner_question})
+        teacher.post("/api/teacher/auth/setup", json={"pin": pin})
+        teacher.post("/api/teacher/auth/login", json={"pin": pin})
+
+    text = "\n".join(JsonFormatter().format(r) for r in caplog.records)
+    assert learner_question not in text
+    assert pin not in text
+    assert all(json.loads(line)["request_id"] for line in text.splitlines() if line.startswith("{"))

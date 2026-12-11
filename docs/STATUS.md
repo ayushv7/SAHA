@@ -1,0 +1,34 @@
+# SAHA implementation status
+
+Working branch `feature/saha-production`, based on `f775aef` (`feature/local-ai-integration`). Nothing pushed.
+Statuses: Implemented & verified / Implemented, needs hardware validation / Partial / Simulated / Missing /
+Broken / Blocked. Each row names the file and the test or command used as evidence.
+
+## Baseline (2026-12-12, before directive work)
+
+The working tree held 2,094 lines of uncommitted hardening work (production profile, readiness, backups,
+persistent upload jobs, limiters, deploy units). It was committed unchanged as `wip/local-snapshot-20261212-0033`
+and cherry-picked onto this branch. `npm run ci`: Vitest web 181, Vitest teacher 21, pytest 83, all green (after
+excluding `Spec2.md` and the audit from Prettier). `npm run e2e`: not run yet.
+
+## Differences between the directive and the code (code followed)
+
+| Directive                             | Code                                                                                                   | Decision                                                                            |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------- |
+| `SAHA_ENV`                            | `APP_ENV` (`config.Settings.app_env`) already validated by `validate_production_settings`              | Keep `APP_ENV`                                                                      |
+| Model `qwen3.5:4b`                    | Installed tag is `qwen3.5:4b-q4_K_M`                                                                   | Use the installed tag                                                               |
+| `/api/health/ready`                   | `/api/ready` and `/api/teacher/ready` existed                                                          | Both kept; `/api/health/live` and `/api/health/ready` added as aliases on both apps |
+| Migration v8 = drift repair if needed | WIP added v8 `_V8_PERSISTENCE` (upload_jobs, chapter_quizzes) and it is already applied to the real DB | v8 counts as shipped; next migration is v9                                          |
+
+## Phase 1: database
+
+| Capability                                                                  | Status                 | Evidence                                                                                                                                                                                                                                                                                                                   |
+| --------------------------------------------------------------------------- | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Reported `no such column: label_short`                                      | Implemented & verified | Real DB `data/saha.sqlite3` is at v8, audit clean. `data/saha_backup.sqlite3` (v6) shows the drift: no `label_short`, `files` CHECK lacks `'shared'`. A copy of it upgrades to v8 with audit clean. Root cause: the DB was created by an earlier local v4/v6 variant; the servers had not restarted on code containing v7. |
+| Schema audit                                                                | Implemented & verified | `db.schema_drift`, `Database.audit`; `saha-teacher check-db` (exit 1 on drift); `tests/test_db_repair.py::test_drifted_v6_upgrades_to_fresh_schema_with_all_rows`                                                                                                                                                          |
+| Readiness includes drift and writable files dir                             | Implemented & verified | `observability.probe_readiness`; `test_readiness_reports_schema_drift_and_health_aliases`                                                                                                                                                                                                                                  |
+| Diagram failure does not block chapter                                      | Implemented & verified | `test_diagram_sqlite_failure_logs_context_and_hides_raw_sql`; `DiagramVoice.test.tsx` "Diagrams could not be loaded right now"                                                                                                                                                                                             |
+| JSON logs, request IDs, `{detail, code}` errors, no learner content in logs | Implemented & verified | `observability.JsonFormatter`, `app.py` handlers; `test_errors_carry_code_and_logs_hold_no_learner_content`                                                                                                                                                                                                                |
+
+The schema audit compares columns and the quoted literals in each table's DDL (which covers CHECK lists). It does not
+compare indexes or other CHECK text.

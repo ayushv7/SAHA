@@ -335,3 +335,45 @@ def test_default_data_dir_resolves_to_server_root_from_any_cwd(
     monkeypatch.chdir(SERVER_ROOT)
     s_srv = Settings(_env_file=None)
     assert s_root.database_path == s_srv.database_path == (SERVER_ROOT / "data" / "saha.sqlite3")
+
+
+def _row_counts(path: Path) -> dict[str, int]:
+    with sqlite3.connect(path) as conn:
+        tables = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")]
+        return {t: conn.execute(f'SELECT COUNT(*) FROM "{t}"').fetchone()[0] for t in tables}  # noqa: S608 - names come from sqlite_master
+
+
+def test_drifted_v6_upgrades_to_fresh_schema_with_all_rows(tmp_path: Path) -> None:
+    drifted = tmp_path / "drifted.sqlite3"
+    _seed_broken_v6_database(drifted)
+    before = _row_counts(drifted)
+    db = Database(drifted)
+    issues = db.audit()
+    assert "diagram_labels: missing column label_short" in issues
+    assert "files: constraint lacks 'shared'" in issues
+
+    db.initialize()
+    assert db.audit() == []
+    after = _row_counts(drifted)
+    assert {t: after[t] for t in before} == before
+
+    fresh = Database(tmp_path / "fresh.sqlite3")
+    fresh.initialize()
+    assert fresh.audit() == []
+    db.initialize()  # second run is a no-op
+    assert _row_counts(drifted) == after
+
+
+def test_readiness_reports_schema_drift_and_health_aliases(tmp_path: Path) -> None:
+    settings = make_settings(tmp_path)
+    with TestClient(create_student_app(settings)) as client:
+        assert client.get("/api/health/live").json() == {"status": "live"}
+        assert client.get("/api/health/ready").json()["database"]["ok"] is True
+        with sqlite3.connect(settings.database_path) as conn:
+            conn.execute("ALTER TABLE chapters ADD COLUMN stray TEXT")
+        ready = client.get("/api/health/ready")
+        assert ready.status_code == 503
+        assert "schema drift" in ready.json()["database"]["integrity"]
+    with TestClient(create_teacher_app(settings)) as teacher:
+        assert teacher.get("/api/health/live").status_code == 200
+        assert teacher.get("/api/health/ready").status_code == 503
