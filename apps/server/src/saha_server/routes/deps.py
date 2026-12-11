@@ -4,7 +4,7 @@ from fastapi import HTTPException, Request, status
 
 from saha_server.config import Settings
 from saha_server.providers.diagram import PreVerifiedGraph
-from saha_server.providers.tutor import CachedAnswers
+from saha_server.providers.tutor import TutorProvider
 from saha_server.quiz import QuizBank
 from saha_server.repository import Repository
 from saha_server.schemas import Diagram, DiagramNode
@@ -20,8 +20,8 @@ def settings_of(request: Request) -> Settings:
     return settings
 
 
-def tutor_of(request: Request) -> CachedAnswers:
-    tutor: CachedAnswers = request.app.state.tutor
+def tutor_of(request: Request) -> TutorProvider:
+    tutor: TutorProvider = request.app.state.tutor
     return tutor
 
 

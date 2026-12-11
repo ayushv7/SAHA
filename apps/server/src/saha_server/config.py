@@ -2,7 +2,9 @@
 
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
@@ -34,14 +36,38 @@ class Settings(BaseSettings):
     # Seconds the scripted lecture spends on each line.
     lecture_pace_seconds: float = 4.0
 
-    tutor: Literal["cached"] = "cached"
+    tutor: Literal["cached", "ollama"] = "cached"
     tutor_dir: str = "tutor"
     quiz_dir: str = "quiz"
+
+    # Local Ollama settings (used when TUTOR=ollama).
+    ollama_base_url: str = "http://127.0.0.1:11434"
+    ollama_model: str = "qwen2.5:3b"
+    ollama_context_length: int = Field(default=4096, ge=512, le=131072)
+    ollama_timeout_seconds: float = Field(default=30.0, gt=0.0, le=300.0)
+    ollama_keep_alive: str = "5m"
 
     diagram: Literal["preverified"] = "preverified"
     diagram_dir: str = "diagrams"
 
     max_upload_bytes: int = 20 * 1024 * 1024
+
+    @field_validator("ollama_base_url")
+    @classmethod
+    def _validate_ollama_url(cls, value: str) -> str:
+        cleaned = value.strip().rstrip("/")
+        parsed = urlsplit(cleaned)
+        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+            raise ValueError("OLLAMA_BASE_URL must be an http:// or https:// URL.")
+        return cleaned
+
+    @field_validator("ollama_model", "ollama_keep_alive")
+    @classmethod
+    def _non_empty(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Value must not be empty.")
+        return cleaned
 
     @property
     def database_path(self) -> Path:

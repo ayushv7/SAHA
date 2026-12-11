@@ -1,7 +1,9 @@
 import { useId, useMemo, useRef, useState, type SubmitEvent } from 'react';
 import type { AnswerMode, ChapterDetail, TutorPack, TutorResult } from '@saha/shared';
 import { CachedAnswersTutor } from '../../lib/tutor/cachedAnswers';
+import { LocalModelTutor } from '../../lib/tutor/localModel';
 import { useAnnouncer } from '../../stores/announcer';
+import { useConnectivity } from '../../stores/network';
 import { useSettings } from '../../stores/settings';
 import { longLabel } from './citationLabel';
 import { ExchangeView, NO_ANSWER } from './ExchangeView';
@@ -19,7 +21,13 @@ function announcement(result: TutorResult): string {
     result.sentences.flatMap((s) => (s.citation ? [longLabel(s.citation)] : [])),
   );
   const sources = cited.size ? ` Sources: ${[...cited].join(', ')}.` : '';
-  return `Answer, pre-written and available offline: ${text}${sources}`;
+  const prefix =
+    result.origin === 'local-model'
+      ? 'Answer from local model'
+      : result.origin === 'cloud'
+        ? 'Answer from online model'
+        : 'Answer, pre-written and available offline';
+  return `${prefix}: ${text}${sources}`;
 }
 
 function useTypingDelay(): number {
@@ -43,15 +51,20 @@ function Tutor({
 }: { chapter: ChapterDetail; pack: TutorPack } & TutorOptions) {
   const id = useId();
   const announce = useAnnouncer((s) => s.announce);
+  const { server } = useConnectivity();
   const input = useRef<HTMLInputElement>(null);
   const [question, setQuestion] = useState('');
   const [error, setError] = useState<string | null>(null);
   const chunkKey = chapter.chunks.map((c) => c.id).join(',');
+  const useLocalModel = !pack.provider.simulated && server;
   const tutor = useMemo(
-    () => new CachedAnswersTutor(chapter.chunks, pack.answers, pack.provider),
+    () =>
+      useLocalModel
+        ? new LocalModelTutor(chapter.id, chapter.chunks, pack.answers, pack.provider)
+        : new CachedAnswersTutor(chapter.chunks, pack.answers, pack.provider),
     // The chapter is re-fetched while open; rebuild the index only when its chunks change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [chunkKey, pack],
+    [chapter.id, chunkKey, pack, useLocalModel],
   );
   const session = useTutorSession(tutor, {
     typingDelayMs: useTypingDelay(),
@@ -121,7 +134,11 @@ function Tutor({
       </form>
       {examples.length > 0 ? (
         <div className="tutor__examples">
-          <p id={`${id}-examples`}>Questions this demo has answers for:</p>
+          <p id={`${id}-examples`}>
+            {pack.provider.simulated
+              ? 'Questions this demo has answers for:'
+              : 'Suggested questions:'}
+          </p>
           <ul aria-labelledby={`${id}-examples`}>
             {examples.map((example) => (
               <li key={example}>
@@ -140,8 +157,11 @@ function Tutor({
         </div>
       ) : (
         <p className="field__hint">
-          There are no pre-written answers for this chapter, so the tutor can only point you to
-          related passages.
+          {pack.provider.simulated
+            ? 'There are no pre-written answers for this chapter, so the tutor can only point you to related passages.'
+            : server
+              ? 'Ask any question about this chapter. Every answer is checked against the textbook passages.'
+              : 'There are no pre-written offline answers saved for this chapter, so offline questions can only point to related passages. Reconnect to the school server to ask the local model.'}
         </p>
       )}
       {session.exchanges.length > 0 && (
@@ -173,14 +193,28 @@ export function TutorPanel({
   voice = false,
 }: { chapter: ChapterDetail; pack: TutorPack } & Partial<TutorOptions>) {
   const id = useId();
+  const { server } = useConnectivity();
   return (
     <section className="section tutor" id="tutor" aria-labelledby={`${id}-title`}>
       <h2 id={`${id}-title`}>Ask about this chapter</h2>
-      <p className="tutor__label">
-        <span className="badge badge--simulated">Simulated</span> Answers are pre-written for this
-        sample chapter and matched to your question. Retrieval and sources are real: SAHA searches
-        the chapter text and points to the exact sentence.
-      </p>
+      {pack.provider.simulated ? (
+        <p className="tutor__label">
+          <span className="badge badge--simulated">Simulated</span> Answers are pre-written for this
+          sample chapter and matched to your question. Retrieval and sources are real: SAHA searches
+          the chapter text and points to the exact sentence.
+        </p>
+      ) : server ? (
+        <p className="tutor__label">
+          <span className="badge badge--origin badge--local-model">Local model</span> Answers are
+          generated on the school server using only this chapter’s text and verified against its
+          passages.
+        </p>
+      ) : (
+        <p className="tutor__label">
+          <span className="badge badge--origin badge--cached">Offline</span> Using the copy saved on
+          this device. Local model generation needs the school server.
+        </p>
+      )}
       <Tutor chapter={chapter} pack={pack} defaultMode={defaultMode} voice={voice} />
     </section>
   );

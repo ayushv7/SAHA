@@ -2,12 +2,14 @@
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 ProviderKind = Literal["speech", "tutor", "diagram"]
 ChapterFileKind = Literal["pdf", "notes", "shared"]
 ChunkSource = Literal["pdf", "notes", "transcript"]
 SessionStatus = Literal["live", "ended"]
+AnswerMode = Literal["standard", "simpler", "example", "steps"]
+AnswerOrigin = Literal["cached", "local-model", "cloud"]
 
 
 class ProviderStatus(BaseModel):
@@ -97,6 +99,61 @@ class CachedAnswer(BaseModel):
 class TutorPack(BaseModel):
     provider: ProviderStatus
     answers: list[CachedAnswer]
+
+
+class TutorAskRequest(BaseModel):
+    question: str = Field(min_length=1, max_length=500)
+    mode: AnswerMode = "standard"
+    # Optional hint of passage IDs retrieved in the browser. Always validated against DB chunks.
+    passage_ids: list[int] | None = Field(default=None, max_length=10)
+
+    @field_validator("question")
+    @classmethod
+    def _clean_question(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Enter a question.")
+        return cleaned
+
+
+class TutorCitation(BaseModel):
+    chunk_id: int
+    source: ChunkSource
+    page: int | None
+    start: int = Field(ge=0)
+    end: int = Field(ge=0)
+
+
+class TutorAnswerSentence(BaseModel):
+    text: str
+    citation: TutorCitation | None = None
+
+
+class TutorRetrievedPassage(BaseModel):
+    chunk_id: int
+    source: ChunkSource
+    page: int | None
+    text: str
+    relevance: float = Field(ge=0.0, le=1.0)
+    cited: bool
+
+
+class TutorRetrievalTrace(BaseModel):
+    searched: int
+    used: list[TutorRetrievedPassage]
+
+
+class TutorAskResponse(BaseModel):
+    kind: Literal["answer", "no-answer"]
+    chapter_id: int
+    origin: AnswerOrigin | None = None
+    mode: AnswerMode = "standard"
+    format: Literal["paragraph", "steps"] = "paragraph"
+    sentences: list[TutorAnswerSentence] = []
+    available_modes: list[AnswerMode] = []
+    reason: Literal["off-topic", "uncovered"] | None = None
+    retrieval: TutorRetrievalTrace
+    fallback_reason: str | None = None
 
 
 class QuizQuestion(BaseModel):

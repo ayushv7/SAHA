@@ -143,6 +143,21 @@ class Repository:
             ).fetchone()
         return (row is not None, row["pdf_sha256"] if row else None)
 
+    def chapter_chunks(self, chapter_id: int) -> tuple[bool, str | None, list[Chunk]]:
+        """(chapter exists, pdf_sha256, stored chunks in chapter order)."""
+        with self.db.connect() as conn:
+            chapter = conn.execute(
+                "SELECT pdf_sha256 FROM chapters WHERE id = ?", (chapter_id,)
+            ).fetchone()
+            if chapter is None:
+                return (False, None, [])
+            rows = conn.execute(
+                "SELECT id, source, page, text FROM chunks WHERE chapter_id = ?"
+                " ORDER BY position, id",
+                (chapter_id,),
+            ).fetchall()
+        return (True, chapter["pdf_sha256"], [Chunk(**dict(row)) for row in rows])
+
     def save_attempts(self, attempts: list[QuizAttempt]) -> None:
         """Stores attempts; ones already stored (same id) are left as they were."""
         with self.db.connect() as conn:

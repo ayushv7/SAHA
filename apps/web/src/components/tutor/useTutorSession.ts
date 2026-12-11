@@ -46,7 +46,13 @@ export function useTutorSession(tutor: TutorProvider, options: Options) {
         for await (const event of events) {
           if (event.type === 'retrieval')
             dispatch({ type: 'retrieval', id, retrieval: event.retrieval });
-          if (event.type === 'token') dispatch({ type: 'token', id, text: event.text });
+          if (event.type === 'token')
+            dispatch({
+              type: 'token',
+              id,
+              text: event.text,
+              ...(event.origin ? { origin: event.origin } : {}),
+            });
           if (event.type === 'done') {
             dispatch({ type: 'done', id, result: event.result });
             optionsRef.current.onDone(event.result);

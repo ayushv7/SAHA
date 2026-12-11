@@ -1,3 +1,5 @@
+import type { AnswerMode, AnswerOrigin } from './tutor';
+
 /** Wire types shared by the web client and the FastAPI server (snake_case mirrors the JSON). */
 
 export type ProviderKind = 'speech' | 'tutor' | 'diagram';
@@ -100,6 +102,53 @@ export interface TutorPack {
   provider: ProviderStatus;
   /** Empty when the server has no pre-written answers for this chapter. */
   answers: CachedAnswer[];
+}
+
+export interface TutorAskRequest {
+  question: string;
+  mode?: AnswerMode;
+  /** Optional passage IDs from browser search; validated against the database on the server. */
+  passage_ids?: number[];
+}
+
+export interface TutorCitation {
+  chunk_id: number;
+  source: ChunkSource;
+  page: number | null;
+  start: number;
+  end: number;
+}
+
+export interface TutorAnswerSentence {
+  text: string;
+  citation: TutorCitation | null;
+}
+
+export interface TutorRetrievedPassage {
+  chunk_id: number;
+  source: ChunkSource;
+  page: number | null;
+  text: string;
+  relevance: number;
+  cited: boolean;
+}
+
+export interface TutorRetrievalTrace {
+  searched: number;
+  used: TutorRetrievedPassage[];
+}
+
+export interface TutorAskResponse {
+  kind: 'answer' | 'no-answer';
+  chapter_id: number;
+  origin: AnswerOrigin | null;
+  mode: AnswerMode;
+  format: 'paragraph' | 'steps';
+  sentences: TutorAnswerSentence[];
+  available_modes: AnswerMode[];
+  reason: 'off-topic' | 'uncovered' | null;
+  retrieval: TutorRetrievalTrace;
+  fallback_reason: string | null;
 }
 
 export interface QuizQuestion {

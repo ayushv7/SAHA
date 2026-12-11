@@ -75,7 +75,7 @@ export function ExchangeView({ exchange, origin, onStop, onMode }: Props) {
         {status === 'searching' && <p className="status--loading">Searching the chapter…</p>}
         {(status === 'streaming' || status === 'stopped') && (
           <>
-            <OriginBadge origin={origin} />
+            <OriginBadge origin={exchange.origin ?? origin} />
             <p
               className={status === 'streaming' ? 'answer answer--streaming' : 'answer'}
               aria-busy={status === 'streaming'}

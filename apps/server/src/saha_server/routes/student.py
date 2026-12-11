@@ -1,10 +1,11 @@
-"""Student server only: health, quiz-attempt sync and live captions (SPEC "Servers")."""
+"""Student server only: health, tutor questions, quiz-attempt sync and live captions."""
 
 from typing import Annotated
 
-from fastapi import APIRouter, Query, Request, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, HTTPException, Query, Request, WebSocket, WebSocketDisconnect, status
 
 from saha_server.lan import lan_address
+from saha_server.providers.tutor import TutorUnavailableError
 from saha_server.routes.deps import diagrams_of, quizzes_of, repo_of, settings_of, tutor_of
 from saha_server.schemas import (
     HealthResponse,
@@ -12,6 +13,8 @@ from saha_server.schemas import (
     QuizAttempt,
     RejectedAttempt,
     SyncResult,
+    TutorAskRequest,
+    TutorAskResponse,
 )
 from saha_server.sessions import SessionHub
 
@@ -30,6 +33,25 @@ def health(request: Request) -> HealthResponse:
             diagrams_of(request).status,
         ],
     )
+
+
+@router.post("/api/chapters/{chapter_id}/tutor/ask")
+async def ask_tutor(request: Request, chapter_id: int, body: TutorAskRequest) -> TutorAskResponse:
+    """Answers a chapter question using retrieved database passages and the configured tutor."""
+    exists, pdf_sha256, chunks = repo_of(request).chapter_chunks(chapter_id)
+    if not exists:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Chapter not found.")
+    try:
+        return await tutor_of(request).ask(
+            chapter_id,
+            body.question,
+            chunks,
+            mode=body.mode,
+            pdf_sha256=pdf_sha256,
+            passage_ids=body.passage_ids,
+        )
+    except TutorUnavailableError as error:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(error)) from error
 
 
 @router.post("/api/quiz-attempts")

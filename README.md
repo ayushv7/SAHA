@@ -50,12 +50,12 @@ run an axe accessibility check at each step.
 
 Each hard capability sits behind an interface. The provider is chosen in `apps/server/.env`.
 
-| Capability      | This build (simulated)                                | Next, real implementations                                                           |
-| --------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| Speech to text  | `SPEECH=scripted`: `ScriptedLecture`                  | Browser Web Speech (Chrome mic); Whisper on the school server                        |
-| Lesson tutor    | `TUTOR=cached`: `CachedAnswers` + real BM25 retrieval | Local LLM on the school server ("Local model"); Gemini or Groq when online ("Cloud") |
-| Diagram reading | `DIAGRAM=preverified`: `PreVerifiedGraph`             | Gemini Vision + OCR; its labels arrive unverified until a teacher checks them        |
-| Storage         | SQLite on the server, IndexedDB on devices (real)     | Sync of transcripts and progress between schools                                     |
+| Capability      | This build (simulated)                                | Next, real implementations                                                                                                                                        |
+| --------------- | ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Speech to text  | `SPEECH=scripted`: `ScriptedLecture`                  | Browser Web Speech (Chrome mic); Whisper on the school server                                                                                                     |
+| Lesson tutor    | `TUTOR=cached`: `CachedAnswers` + real BM25 retrieval | `TUTOR=ollama` (`OllamaTutor`, "Local model") is implemented (see [docs/LOCAL_AI_SETUP.md](docs/LOCAL_AI_SETUP.md)); Gemini or Groq when online ("Cloud") planned |
+| Diagram reading | `DIAGRAM=preverified`: `PreVerifiedGraph`             | Gemini Vision + OCR; its labels arrive unverified until a teacher checks them                                                                                     |
+| Storage         | SQLite on the server, IndexedDB on devices (real)     | Sync of transcripts and progress between schools                                                                                                                  |
 
 Honesty rules (SPEC.md): offline AI is cached or local only; ISL means pre-recorded clips only;
 Braille needs compatible hardware. There are no testimonials, logos or user numbers.
