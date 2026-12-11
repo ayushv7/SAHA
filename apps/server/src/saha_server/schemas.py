@@ -554,3 +554,38 @@ class CloudModelRequest(BaseModel):
 class CloudFeatureRequest(BaseModel):
     enabled: bool
     disclosure_accepted: bool = False
+
+
+# ---- SAHA Voice agent (Spec2 §8.2) ----
+
+EvidenceType = Literal[
+    "Source-grounded", "Deterministically checked", "AI-generated explanation", "Uncertain"
+]
+
+
+class VoiceAskRequest(BaseModel):
+    question: str = Field(min_length=1, max_length=500)
+    diagram_id: str | None = Field(default=None, max_length=80)
+    section_id: int | None = None
+
+
+class VoiceToolUse(BaseModel):
+    tool: str
+    ok: bool
+    note: str
+
+
+class VoiceAction(BaseModel):
+    type: Literal["open_section", "read_aloud"]
+    chunk_id: int | None = None
+
+
+class VoiceAskResponse(BaseModel):
+    chapter_id: int
+    # "local-model" when the model chose the tools; "demo" for the keyword router.
+    origin: AnswerOrigin
+    evidence: EvidenceType
+    sentences: list[TutorAnswerSentence]
+    tools: list[VoiceToolUse]
+    actions: list[VoiceAction] = []
+    questions: list[QuizQuestion] = []

@@ -22,6 +22,7 @@ from fastapi import (
 )
 from fastapi.responses import FileResponse
 
+from saha_server.agent import Lesson, ask_voice
 from saha_server.ingest import delete_documents, docx_text, read_limited, run_upload_job
 from saha_server.lan import lan_address
 from saha_server.limiters import BACKGROUND, INTERACTIVE
@@ -37,7 +38,7 @@ from saha_server.providers.speech import (
     SpeechUnavailableError,
     WhisperSpeechProvider,
 )
-from saha_server.providers.tutor import TutorBusyError, TutorUnavailableError
+from saha_server.providers.tutor import OllamaTutor, TutorBusyError, TutorUnavailableError
 from saha_server.routes.deps import (
     DEVICE_COOKIE,
     chapter_questions_for,
@@ -71,6 +72,8 @@ from saha_server.schemas import (
     TutorAskRequest,
     TutorAskResponse,
     UploadJobStatus,
+    VoiceAskRequest,
+    VoiceAskResponse,
 )
 from saha_server.sessions import SessionHub
 from saha_server.ulr_extractor import (
@@ -515,3 +518,45 @@ async def sign_gloss(request: Request, body: SignGlossRequest) -> SignGlossRespo
     except TutorBusyError:
         # The model is busy with questions: English word order now, labelled as such.
         return word_order_response(body.text, language, clips)
+
+
+# ---------- SAHA Voice: allowlisted lesson tools (Spec2 §8.2) ----------
+
+
+@router.post("/api/chapters/{chapter_id}/voice/ask")
+async def voice_ask(request: Request, chapter_id: int, body: VoiceAskRequest) -> VoiceAskResponse:
+    client = request.client.host if request.client else "unknown"
+    allowed, retry_after = request.app.state.tutor_rate_limiter.check(client)
+    if not allowed:
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            f"Too many questions. Try again in {retry_after} seconds.",
+            headers={"Retry-After": str(retry_after)},
+        )
+    exists, pdf_sha256, chunks = repo_of(request).chapter_chunks(chapter_id)
+    if not exists:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Chapter not found.")
+    lesson = Lesson(
+        chapter_id=chapter_id,
+        pdf_sha256=pdf_sha256,
+        chunks=chunks,
+        diagrams=checked_diagrams(request, pdf_sha256),
+        questions=chapter_questions_for(request, chapter_id) or [],
+    )
+    tutor = tutor_of(request)
+    try:
+        async with request.app.state.llm_limiter.slot(INTERACTIVE):
+            return await ask_voice(
+                question=body.question,
+                lesson=lesson,
+                tutor=tutor,
+                settings=settings_of(request),
+                diagram_id=body.diagram_id,
+                planner_on=isinstance(tutor, OllamaTutor),
+            )
+    except TutorBusyError as error:
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS, str(error), headers={"Retry-After": "2"}
+        ) from error
+    except TutorUnavailableError as error:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(error)) from error
