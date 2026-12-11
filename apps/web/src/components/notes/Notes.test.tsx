@@ -1,4 +1,5 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SavedNotes } from '@saha/shared';
@@ -89,5 +90,60 @@ describe('Notes from recordings', () => {
     );
     expect(await screen.findByText('Your teacher has turned off recording.')).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Start recording' })).not.toBeInTheDocument();
+  });
+});
+
+describe('Record this lesson without server Whisper', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('falls back to labelled browser speech, shows lines and offers signs', async () => {
+    let instance: { onresult: ((e: unknown) => void) | null } | null = null;
+    class FakeRecognition {
+      lang = '';
+      continuous = false;
+      interimResults = true;
+      onresult: ((e: unknown) => void) | null = null;
+      onerror = null;
+      onend = null;
+      constructor() {
+        // eslint-disable-next-line @typescript-eslint/no-this-alias
+        instance = this;
+      }
+      start() {}
+      stop() {}
+    }
+    vi.stubGlobal('webkitSpeechRecognition', FakeRecognition);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        fakeFetch({
+          '/api/student/recordings/options': { allowed: true, whisper: false, notes: false },
+          '/api/sign/gloss': { language: 'isl', glossed_by: 'word-order', tokens: [] },
+        }),
+      ),
+    );
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <RecordLesson />
+      </MemoryRouter>,
+    );
+    await user.click(await screen.findByRole('button', { name: 'Start listening' }));
+    expect(screen.getByText(/Browser speech · online/)).toBeVisible();
+    act(() => {
+      instance?.onresult?.({
+        resultIndex: 0,
+        results: [
+          Object.assign([{ transcript: 'Current flows in a closed loop.' }], { isFinal: true }),
+        ],
+      });
+    });
+    expect(screen.getByText('Current flows in a closed loop.')).toBeVisible();
+    await user.click(screen.getByLabelText(/Show signs beside the transcript/));
+    expect(screen.getByText(/Experimental sign view \(machine-generated\)/)).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Stop listening' }));
+    await expectNoAxeViolations();
   });
 });

@@ -20,6 +20,12 @@ const server = spawn('uv', ['run', role === 'teacher' ? 'saha-teacher' : 'saha-s
     WEB_DIST: `${root}apps/web/dist`,
     TEACHER_WEB_DIST: `${root}apps/teacher/dist`,
     LECTURE_PACE_SECONDS: '0.3',
+    // Deterministic providers, whatever apps/server/.env says for local use.
+    SPEECH: 'scripted',
+    TUTOR: 'cached',
+    DIAGRAM: 'preverified',
+    TRANSLATION: 'off',
+    AUTO_ANALYZE_DIAGRAMS: 'false',
     WATCH_INTERVAL_S: '0.2',
   },
 });
