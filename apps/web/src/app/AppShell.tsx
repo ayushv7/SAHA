@@ -4,6 +4,7 @@ import { Menu } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAsync } from '../lib/useAsync';
 import { applySettings, useSettings } from '../stores/settings';
+import { useAppliedTheme } from '@saha/ui/theme';
 import { useConnectivity } from '../stores/network';
 import { useUi } from '../stores/ui';
 import { MotionProvider } from '../lib/motion/MotionProvider';
@@ -27,6 +28,7 @@ function useApplySettings() {
   const spacing = useSettings((s) => s.spacing);
   const captionSize = useSettings((s) => s.captionSize);
   const dyslexia = useSettings((s) => s.dyslexia);
+  useAppliedTheme(useSettings((s) => s.theme));
   useEffect(() => {
     applySettings({ textSize, contrast, spacing, captionSize, dyslexia }, document.documentElement);
   }, [textSize, contrast, spacing, captionSize, dyslexia]);
@@ -108,7 +110,6 @@ export function AppShell() {
     if (server) refreshHealth();
   }, [server, refreshHealth]);
   const context: ShellContext = { health: health.state };
-  const teacher = pathname.startsWith('/teacher');
 
   const content = (
     <main id="main" tabIndex={-1} className="app__content">
@@ -122,31 +123,6 @@ export function AppShell() {
       </ErrorBoundary>
     </main>
   );
-
-  if (teacher) {
-    // The teacher area is separate from the student app: no student navigation or onboarding.
-    return (
-      <MotionProvider>
-        <div className="app app--teacher">
-          <a className="skip-link" href="#main">
-            Skip to main content
-          </a>
-          <div className="app__main">
-            <header className="topbar">
-              <Link className="wordmark" to="/teacher">
-                SAHA <span className="wordmark__role">Teacher</span>
-              </Link>
-              <Tools health={health.state} />
-            </header>
-            <OfflineBanner />
-            {content}
-          </div>
-          <Toaster />
-          <LiveAnnouncer />
-        </div>
-      </MotionProvider>
-    );
-  }
 
   return (
     <MotionProvider>

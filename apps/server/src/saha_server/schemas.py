@@ -5,7 +5,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 ProviderKind = Literal["speech", "tutor", "diagram"]
-ChapterFileKind = Literal["pdf", "notes"]
+ChapterFileKind = Literal["pdf", "notes", "shared"]
 ChunkSource = Literal["pdf", "notes", "transcript"]
 SessionStatus = Literal["live", "ended"]
 
@@ -48,6 +48,8 @@ class TranscriptLine(BaseModel):
     seq: int
     text: str
     offset_ms: int
+    # True once a teacher has corrected the line.
+    corrected: bool = False
 
 
 class SessionSummary(BaseModel):
@@ -171,3 +173,76 @@ class Diagram(BaseModel):
 class DiagramSet(BaseModel):
     extractor: ProviderStatus
     diagrams: list[Diagram]
+
+
+# ---------- Teacher server ----------
+
+
+class TeacherHealth(BaseModel):
+    lan_host: str
+    student_port: int
+    pin_set: bool
+
+
+class AuthStatus(BaseModel):
+    pin_set: bool
+    logged_in: bool
+    # Sent on every write as X-CSRF-Token; only present when logged in.
+    csrf_token: str | None = None
+
+
+class PinRequest(BaseModel):
+    pin: str = Field(min_length=6, max_length=12, pattern=r"^[0-9]+$")
+
+
+class ConnectedDevice(BaseModel):
+    id: str
+    label: str
+    joined_at: str
+
+
+class CorrectLineRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=500)
+
+
+class ReviewItem(BaseModel):
+    """A diagram label nobody has checked yet."""
+
+    chapter_id: int
+    chapter_title: str
+    diagram_id: str
+    diagram_title: str
+    node_id: str
+    label: str
+    label_short: str
+    page: int
+    detail: str
+
+
+class VerifyLabelRequest(BaseModel):
+    label: str = Field(min_length=1, max_length=120)
+    label_short: str = Field(max_length=40)
+
+
+class TopicInsight(BaseModel):
+    topic: str
+    answers: int
+    correct: int
+
+
+class ChapterInsights(BaseModel):
+    """Aggregate only: answers from every device together, never per student."""
+
+    chapter_id: int
+    chapter_title: str
+    answers: int
+    topics: list[TopicInsight]
+
+
+class Overview(BaseModel):
+    chapters: int
+    classes_held: int
+    answers: int
+    correct: int
+    live: SessionSummary | None
+    recent: list[ChapterSummary]

@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "SAHA school server: chapters, live captions over the LAN, transcripts."
 requires-python = ">=3.12"
 dependencies = [
+    "argon2-cffi>=25.1.0",
     "fastapi>=0.167.0",
     "pydantic-settings>=2.16.4",
     "pypdf>=7.3.1",
@@ -13,6 +14,7 @@ dependencies = [
 
 [project.scripts]
 saha-server = "saha_server.main:run"
+saha-teacher = "saha_server.main:run_teacher"
 
 [build-system]
 requires = ["hatchling"]

@@ -9,10 +9,6 @@ import { ProgressPage } from '../routes/ProgressPage';
 import { JoinClass } from '../routes/classroom/JoinClass';
 import { PathwaysPage } from '../routes/pathways/PathwaysPage';
 import { PathwayHub } from '../routes/pathways/PathwayHub';
-import { TeacherHome } from '../routes/teacher/TeacherHome';
-import { UploadChapter } from '../routes/teacher/UploadChapter';
-import { StartSession } from '../routes/teacher/StartSession';
-import { TeacherSession } from '../routes/teacher/TeacherSession';
 import { StudentHome } from '../routes/student/StudentHome';
 import { ChapterView } from '../routes/student/ChapterView';
 import { LiveCaptions } from '../routes/student/LiveCaptions';
@@ -45,10 +41,6 @@ export const routes = [
           { path: 'pathways/:pathwayId', element: <PathwayHub /> },
           { path: 'profile', element: <ProfilePage /> },
           { path: 'progress', element: <ProgressPage /> },
-          { path: 'teacher', element: <TeacherHome /> },
-          { path: 'teacher/upload', element: <UploadChapter /> },
-          { path: 'teacher/session', element: <StartSession /> },
-          { path: 'teacher/session/:sessionId', element: <TeacherSession /> },
           { path: 'settings', element: <Navigate replace to="/profile" /> },
           { path: 'student', element: <Navigate replace to="/learn" /> },
           {

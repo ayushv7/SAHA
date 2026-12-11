@@ -3,6 +3,7 @@ import { createJSONStorage, persist, type StateStorage } from 'zustand/middlewar
 import type { SupportId } from '../lib/alo';
 import type { PathwayId } from '../lib/pathways';
 import type { MotionSetting } from '../lib/motion';
+import type { ThemeSetting } from '@saha/ui/theme';
 
 export type TextSize = 'standard' | 'large' | 'x-large';
 export type Contrast = 'standard' | 'high';
@@ -35,6 +36,8 @@ export interface LearnerProfile {
   typeOutAnswers: boolean;
   /** Motion: auto follows the device and pathways; full, reduced or off are the learner's choice. */
   motion: MotionSetting;
+  /** Light or dark paper; System follows the device. */
+  theme: ThemeSetting;
 }
 
 /** Kept for the many components that read display and speech settings. */
@@ -68,6 +71,7 @@ export const defaultProfile: LearnerProfile = {
   lessonMode: null,
   typeOutAnswers: true,
   motion: 'auto',
+  theme: 'system',
 };
 
 const PROFILE_KEY = 'saha.profile';

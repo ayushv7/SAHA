@@ -1,16 +1,28 @@
-# School-server mode: `docker compose up`, then open http://<this machine's LAN address>:8000
+# School-server mode: `LAN_HOST=<this machine's LAN address> docker compose up --build`
+#   students: http://<LAN_HOST>:8000   teacher console: http://<LAN_HOST>:8001
+# Both services share one SQLite database (WAL mode) on the saha-data volume.
+x-saha: &saha
+  build: .
+  image: saha:local
+  environment:
+    SPEECH: ${SPEECH:-scripted}
+    # Docker cannot see the host's LAN address; set LAN_HOST so join links and QR codes work.
+    LAN_HOST: ${LAN_HOST:-}
+  volumes:
+    - saha-data:/data
+  restart: unless-stopped
+
 services:
-  saha:
-    build: .
+  student:
+    <<: *saha
+    command: ['saha-server']
     ports:
       - '8000:8000'
-    environment:
-      SPEECH: ${SPEECH:-scripted}
-      # Docker cannot see the host's LAN address; set LAN_HOST so join links work on other devices.
-      LAN_HOST: ${LAN_HOST:-}
-    volumes:
-      - saha-data:/data
-    restart: unless-stopped
+  teacher:
+    <<: *saha
+    command: ['saha-teacher', 'serve']
+    ports:
+      - '8001:8001'
 
 volumes:
   saha-data:

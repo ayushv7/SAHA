@@ -3,6 +3,7 @@ import { Link } from 'react-router';
 import { motion } from 'motion/react';
 import { ArrowRight, BookOpen, Radio } from 'lucide-react';
 import { SPRING } from '../lib/motion';
+import { useMagnetic, usePointerEffects, useTilt } from '@saha/ui/pointer';
 import { useMotionLevel } from '../lib/motion/useMotionLevel';
 import { pathwayById } from '../lib/pathways';
 import { useLiveClass } from '../lib/useLiveClass';
@@ -39,12 +40,20 @@ function PathwayChips() {
   );
 }
 
+const MotionLink = motion.create(Link);
+
 /** Student home: two hero cards that expand into their pages, and the learner's pathways. */
 export function Home() {
   const id = useId();
   const live = useLiveClass();
   const level = useMotionLevel();
   const hover = level === 'full' ? { y: -4 } : {};
+  // Mouse effects (fine pointer + Motion Full only): cards tilt toward the cursor, buttons lean in.
+  const pointer = usePointerEffects(level);
+  const tiltClass = useTilt(pointer);
+  const tiltLearn = useTilt(pointer);
+  const pullClass = useMagnetic(pointer);
+  const pullLearn = useMagnetic(pointer);
 
   return (
     <>
@@ -58,6 +67,9 @@ export function Home() {
             aria-labelledby={`${id}-class`}
             whileHover={hover}
             transition={SPRING}
+            style={tiltClass.style}
+            onPointerMove={tiltClass.onPointerMove}
+            onPointerLeave={tiltClass.onPointerLeave}
           >
             <Radio size={32} aria-hidden="true" className="entry__icon" />
             <h2 id={`${id}-class`}>Classroom</h2>
@@ -77,10 +89,16 @@ export function Home() {
                 'Scan the QR code on the board, or enter the class code.'
               )}
             </p>
-            <Link className="button" to={live ? `/classroom/${live.id}` : '/classroom'}>
+            <MotionLink
+              className="button"
+              to={live ? `/classroom/${live.id}` : '/classroom'}
+              style={pullClass.style}
+              onPointerMove={pullClass.onPointerMove}
+              onPointerLeave={pullClass.onPointerLeave}
+            >
               {live ? 'Join the live class' : 'Join a class'}{' '}
               <ArrowRight size={18} aria-hidden="true" />
-            </Link>
+            </MotionLink>
           </motion.section>
         </ViewTransition>
         <ViewTransition name="card-learn" share="morph" default="none">
@@ -89,6 +107,9 @@ export function Home() {
             aria-labelledby={`${id}-learn`}
             whileHover={hover}
             transition={SPRING}
+            style={tiltLearn.style}
+            onPointerMove={tiltLearn.onPointerMove}
+            onPointerLeave={tiltLearn.onPointerLeave}
           >
             <BookOpen size={32} aria-hidden="true" className="entry__icon" />
             <h2 id={`${id}-learn`}>Self-Learning</h2>
@@ -96,9 +117,15 @@ export function Home() {
               Your chapters after class: read or listen, ask the tutor, practise with quizzes and
               explore diagrams. Works without internet.
             </p>
-            <Link className="button" to="/learn">
+            <MotionLink
+              className="button"
+              to="/learn"
+              style={pullLearn.style}
+              onPointerMove={pullLearn.onPointerMove}
+              onPointerLeave={pullLearn.onPointerLeave}
+            >
               Open my chapters <ArrowRight size={18} aria-hidden="true" />
-            </Link>
+            </MotionLink>
           </motion.section>
         </ViewTransition>
       </div>

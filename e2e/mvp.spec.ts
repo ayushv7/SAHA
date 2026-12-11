@@ -1,43 +1,50 @@
 import { expect, test } from '@playwright/test';
-import { fileURLToPath } from 'node:url';
 import { expectAccessible } from './axe';
-
-const fixture = (path: string) => fileURLToPath(new URL(`../fixtures/${path}`, import.meta.url));
+import { fixture, signInTeacher, TEACHER } from './teacher';
 
 test('MVP journey: steps 1–7', async ({ browser }) => {
   const context = await browser.newContext();
   const teacher = await context.newPage();
 
-  await test.step('1. Teacher uploads one chapter (PDF + notes)', async () => {
-    await teacher.goto('/teacher/upload');
+  await test.step('1. Teacher uploads one chapter (PDF + notes) in the teacher console', async () => {
+    await signInTeacher(teacher);
+    await teacher.goto(`${TEACHER}/upload`);
     await teacher.getByLabel('Subject').fill('Science');
     await teacher.getByLabel('Chapter title').fill('Electric circuits');
-    await teacher.getByLabel('Chapter PDF').setInputFiles(fixture('chapter/electric-circuits.pdf'));
+    await teacher
+      .getByLabel('Choose the chapter PDF')
+      .setInputFiles(fixture('chapter/electric-circuits.pdf'));
     await teacher
       .getByLabel('Teacher notes (optional)')
       .setInputFiles(fixture('chapter/electric-circuits-notes.md'));
     await teacher.getByRole('button', { name: 'Upload chapter' }).click();
-    await expect(teacher.getByText('“Electric circuits” is ready.')).toBeVisible();
-    await expectAccessible(teacher, 'upload');
+    await expect(
+      teacher.getByRole('heading', { name: '“Electric circuits” is ready' }),
+    ).toBeVisible();
+    await expect(teacher.getByText(/Read 3 pages into/)).toBeVisible();
+    await expectAccessible(teacher, 'upload preview');
   });
 
   const student = await context.newPage();
-  await test.step('2. Teacher starts a session; captions appear on a second tab', async () => {
-    await teacher.getByRole('link', { name: 'Start a session' }).click();
-    await teacher.getByRole('button', { name: 'Start session' }).click();
-    await expect(teacher).toHaveURL(/\/teacher\/session\/\d+$/);
-    await expect(teacher.getByRole('img', { name: /^QR code that opens/ })).toBeVisible();
-    const sessionId = teacher.url().split('/').pop() ?? '';
+  await test.step('2. Teacher starts a class; captions appear on a second device via the QR link', async () => {
+    await teacher.getByRole('button', { name: 'Start a class with this chapter' }).click();
+    await expect(teacher).toHaveURL(/\/class\/\d+$/);
+    const qr = teacher.getByRole('img', { name: /^QR code that opens / });
+    const joinUrl = ((await qr.getAttribute('aria-label')) ?? '').replace(
+      'QR code that opens ',
+      '',
+    );
+    expect(joinUrl).toMatch(/^http:\/\/127\.0\.0\.1:8799\/classroom\/\d+$/);
 
-    await student.goto(`/classroom/${sessionId}`);
+    await student.goto(joinUrl);
     await expect(student.locator('.captions')).toContainText('Good morning');
     await expect(teacher.getByText('1 student device connected')).toBeVisible();
     await expectAccessible(student, 'live captions');
-    await expectAccessible(teacher, 'classroom');
+    await expectAccessible(teacher, 'live class');
   });
 
   await test.step('3. Transcript appears in the student’s chapter view', async () => {
-    await expect(teacher.getByText('Session ended.')).toBeVisible({ timeout: 30_000 });
+    await expect(teacher.getByText('Class ended.')).toBeVisible({ timeout: 30_000 });
     await student.goto('/learn/1');
     // The live class skipped onboarding; the first chapter visit asks, and it can be skipped.
     await student.getByRole('button', { name: 'Skip for now' }).click();

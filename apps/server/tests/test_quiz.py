@@ -35,35 +35,37 @@ def test_quiz_fixture_is_grounded_and_well_formed() -> None:
         assert not unsupported, f"{q['id']} explanation not on page {q['page']}: {unsupported}"
 
 
-def test_quiz_is_served_for_the_sample_chapter(client: TestClient) -> None:
-    chapter = upload_chapter(client, notes=False)
-    quiz = client.get(f"/api/chapters/{chapter['id']}/quiz").json()
+def test_quiz_is_served_for_the_sample_chapter(student: TestClient, teacher: TestClient) -> None:
+    chapter = upload_chapter(teacher, notes=False)
+    quiz = student.get(f"/api/chapters/{chapter['id']}/quiz").json()
     assert [q["topic"] for q in quiz["questions"]].count("Ohm's law") == 2
-    assert client.get("/api/chapters/99/quiz").status_code == 404
+    assert student.get("/api/chapters/99/quiz").status_code == 404
 
 
-def test_attempt_sync_is_idempotent_and_remarks_answers(client: TestClient) -> None:
-    chapter = upload_chapter(client, notes=False)
+def test_attempt_sync_is_idempotent_and_remarks_answers(
+    student: TestClient, teacher: TestClient
+) -> None:
+    chapter = upload_chapter(teacher, notes=False)
     right = attempt(
         chapter["id"], "ohm-equation", 0, correct=False
     )  # device says wrong; it is right
     wrong = attempt(chapter["id"], "pd-unit", 0, correct=True)  # device says right; it is wrong
     unknown = attempt(chapter["id"], "no-such-question", 0)
 
-    body = client.post("/api/quiz-attempts", json=[right, wrong, unknown]).json()
+    body = student.post("/api/quiz-attempts", json=[right, wrong, unknown]).json()
     assert body["accepted"] == [right["id"], wrong["id"]]
     assert body["rejected"] == [{"id": unknown["id"], "reason": "Unknown chapter or question."}]
 
     # A retry after a dropped connection stores nothing twice.
-    again = client.post("/api/quiz-attempts", json=[right, wrong]).json()
+    again = student.post("/api/quiz-attempts", json=[right, wrong]).json()
     assert again["accepted"] == [right["id"], wrong["id"]]
-    settings = client.app.state.settings
+    settings = student.app.state.settings
     with sqlite3.connect(settings.database_path) as conn:
         rows = conn.execute("SELECT question_id, correct FROM quiz_attempts ORDER BY question_id")
         assert rows.fetchall() == [("ohm-equation", 1), ("pd-unit", 0)]
 
 
-def test_attempts_for_unknown_chapters_are_rejected(client: TestClient) -> None:
-    body = client.post("/api/quiz-attempts", json=[attempt(42, "pd-unit", 2)]).json()
+def test_attempts_for_unknown_chapters_are_rejected(student: TestClient) -> None:
+    body = student.post("/api/quiz-attempts", json=[attempt(42, "pd-unit", 2)]).json()
     assert body["accepted"] == []
     assert len(body["rejected"]) == 1

@@ -1,23 +1,26 @@
-// Starts the school server for the e2e test: built web app, fresh database, fast lecture.
+// Starts one SAHA server for the e2e tests: `node e2e/start-server.mjs student|teacher <student
+// port> <teacher port>`. Both use the built apps and the same fresh database for this run.
 import { spawn } from 'node:child_process';
-import { rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
+const [role = 'student', studentPort = '8799', teacherPort = '8798'] = process.argv.slice(2);
 const root = fileURLToPath(new URL('..', import.meta.url));
-const dataDir = `${root}.e2e-data`;
-rmSync(dataDir, { recursive: true, force: true });
+const run = process.env.SAHA_E2E_RUN ?? 'local';
 
-const server = spawn('uv', ['run', 'saha-server'], {
+const server = spawn('uv', ['run', role === 'teacher' ? 'saha-teacher' : 'saha-server'], {
   cwd: `${root}apps/server`,
   stdio: 'inherit',
   env: {
     ...process.env,
     HOST: '127.0.0.1',
-    PORT: process.argv[2] ?? '8799',
+    PORT: studentPort,
+    TEACHER_PORT: teacherPort,
     LAN_HOST: '127.0.0.1',
-    DATA_DIR: dataDir,
+    DATA_DIR: `${root}.e2e-data/${run}`,
     WEB_DIST: `${root}apps/web/dist`,
+    TEACHER_WEB_DIST: `${root}apps/teacher/dist`,
     LECTURE_PACE_SECONDS: '0.3',
+    WATCH_INTERVAL_S: '0.2',
   },
 });
 for (const signal of ['SIGINT', 'SIGTERM']) {

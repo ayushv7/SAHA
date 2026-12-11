@@ -4,14 +4,15 @@
   "type": "module",
   "workspaces": [
     "packages/*",
-    "apps/web"
+    "apps/web",
+    "apps/teacher"
   ],
   "engines": {
     "node": ">=22"
   },
   "scripts": {
-    "dev": "concurrently -n web,server -c teal,yellow \"npm run dev -w @saha/web\" \"npm run server:dev\"",
-    "build": "npm run build -w @saha/web",
+    "dev": "concurrently -n web,teacher,student-api,teacher-api -c teal,magenta,yellow,blue \"npm run dev -w @saha/web\" \"npm run dev -w @saha/teacher\" \"npm run server:dev\" \"npm run teacher:dev\"",
+    "build": "npm run build -w @saha/web -w @saha/teacher",
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write . && cd apps/server && uv run ruff format .",
     "typecheck": "tsc -p tsconfig.json && npm run typecheck --workspaces --if-present",
@@ -20,7 +21,9 @@
     "server:lint": "cd apps/server && uv run ruff check . && uv run ruff format --check .",
     "server:test": "cd apps/server && uv run pytest -q",
     "ci": "npm run lint && npm run typecheck && npm run test && npm run server:lint && npm run server:test && npm run build",
-    "e2e": "npm run build && playwright test"
+    "e2e": "npm run build && playwright test",
+    "teacher:dev": "cd apps/server && STUDENT_PUBLIC_PORT=5173 uv run saha-teacher serve --reload",
+    "teacher:reset-pin": "cd apps/server && uv run saha-teacher reset-pin"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

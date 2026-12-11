@@ -1,41 +1,31 @@
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { expect, test, type APIRequestContext } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import { expectAccessible } from './axe';
+import { teacherApi } from './teacher';
 
-const pdf = readFileSync(
-  fileURLToPath(new URL('../fixtures/chapter/electric-circuits.pdf', import.meta.url)),
-);
-
-async function chapterWithLiveClass(request: APIRequestContext) {
-  const upload = await request.post('/api/chapters', {
-    multipart: {
-      subject: 'Science',
-      title: 'Electric circuits',
-      pdf: { name: 'electric-circuits.pdf', mimeType: 'application/pdf', buffer: pdf },
-    },
-  });
-  const chapterId = ((await upload.json()) as { id: number }).id;
-  const session = await request.post('/api/sessions', { data: { chapter_id: chapterId } });
-  const sessionId = ((await session.json()) as { id: number }).id;
-  return { chapterId, sessionId };
+async function chapterWithLiveClass() {
+  const teacher = await teacherApi();
+  const chapterId = await teacher.uploadChapter();
+  const sessionId = await teacher.startClass(chapterId);
+  return { chapterId, sessionId, teacher };
 }
 
 test('A QR deep link shows live captions straight away, with no onboarding', async ({
   browser,
-  request,
 }) => {
-  const { sessionId } = await chapterWithLiveClass(request);
+  const { sessionId, teacher } = await chapterWithLiveClass();
   const page = await (await browser.newContext()).newPage();
   await page.goto(`/classroom/${sessionId}`);
   await expect(page.locator('.captions')).toContainText(/\w+/, { timeout: 20_000 });
   await expect(page.getByRole('dialog', { name: 'How do you learn best?' })).toHaveCount(0);
   await expectAccessible(page, 'classroom via QR');
-  await request.post(`/api/sessions/${sessionId}/end`);
+  await teacher.endClass(sessionId);
+  await teacher.dispose();
 });
 
-test('Profile sheet changes apply across the app', async ({ browser, request }) => {
-  const { chapterId } = await chapterWithLiveClass(request);
+test('Profile sheet changes apply across the app', async ({ browser }) => {
+  const { chapterId, sessionId, teacher } = await chapterWithLiveClass();
+  await teacher.endClass(sessionId);
+  await teacher.dispose();
   const page = await (
     await browser.newContext({ viewport: { width: 1440, height: 900 } })
   ).newPage();

@@ -1,30 +1,15 @@
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
 import { expectAccessible } from './axe';
-
-const fixture = (path: string) => fileURLToPath(new URL(`../fixtures/${path}`, import.meta.url));
+import { teacherApi } from './teacher';
 
 test('Pathway journey: pick a pathway → join class → chapter → tutor → quiz offline', async ({
   browser,
-  request,
 }) => {
-  // The teacher's side, through the API: a chapter and a live class.
-  const upload = await request.post('/api/chapters', {
-    multipart: {
-      subject: 'Science',
-      title: 'Electric circuits',
-      pdf: {
-        name: 'electric-circuits.pdf',
-        mimeType: 'application/pdf',
-        buffer: readFileSync(fixture('chapter/electric-circuits.pdf')),
-      },
-    },
-  });
-  expect(upload.ok()).toBe(true);
-  const chapterId = ((await upload.json()) as { id: number }).id;
-  const session = await request.post('/api/sessions', { data: { chapter_id: chapterId } });
-  expect(session.ok()).toBe(true);
+  // The teacher's side, through the teacher server's API: a chapter and a live class.
+  const teacher = await teacherApi();
+  const chapterId = await teacher.uploadChapter();
+  await teacher.startClass(chapterId);
+  await teacher.dispose();
 
   const context = await browser.newContext();
   const page = await context.newPage();

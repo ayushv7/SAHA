@@ -9,6 +9,7 @@ import { useMotionLevel } from '../../lib/motion/useMotionLevel';
 import { withViewTransition } from '../../lib/motion/viewTransition';
 import type { PathwayId } from '../../lib/pathways';
 import { useProfile } from '../../stores/settings';
+import type { ThemeSetting } from '@saha/ui/theme';
 import { useToasts } from '../../stores/toast';
 import { useUi } from '../../stores/ui';
 import { CaptionDisplay, type CaptionConfig } from '../CaptionDisplay';
@@ -27,6 +28,12 @@ const PREVIEW: CaptionState = {
   partial: '',
   devices: [],
 };
+
+const THEME_CHOICES: { value: ThemeSetting; label: string }[] = [
+  { value: 'system', label: 'Same as this device' },
+  { value: 'light', label: 'Light' },
+  { value: 'dark', label: 'Dark' },
+];
 
 const MOTION_CHOICES: { value: MotionSetting; label: string }[] = [
   { value: 'auto', label: 'Automatic' },
@@ -64,6 +71,7 @@ export function ProfileSheet() {
   const setOpen = useUi((s) => s.setProfileSheetOpen);
   const pathways = useProfile((s) => s.pathways);
   const motionSetting = useProfile((s) => s.motion);
+  const themeSetting = useProfile((s) => s.theme);
   const update = useProfile((s) => s.update);
   const toast = useToasts((s) => s.show);
   const level = useMotionLevel();
@@ -127,6 +135,26 @@ export function ProfileSheet() {
           </p>
           <PathwayCards value={pathways} onToggle={togglePathway} />
           <MiniPreview />
+          <fieldset className="field">
+            <legend>Theme</legend>
+            <div className="choice-list">
+              {THEME_CHOICES.map((choice) => (
+                <label key={choice.value}>
+                  <input
+                    type="radio"
+                    name={`${id}-theme`}
+                    checked={themeSetting === choice.value}
+                    onChange={() => {
+                      withViewTransition(level, () => {
+                        update({ theme: choice.value });
+                      });
+                    }}
+                  />
+                  {choice.label}
+                </label>
+              ))}
+            </div>
+          </fieldset>
           <fieldset className="field">
             <legend>Motion</legend>
             <div className="choice-list">

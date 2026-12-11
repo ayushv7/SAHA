@@ -7,12 +7,11 @@ import {
   parseCaptionMessage,
   reconnectDelay,
   type CaptionState,
-  type SocketRole,
 } from './captions';
 import { deviceLabel } from './device';
 
 /** Subscribes to a session's live captions and reconnects until the session ends. */
-export function useCaptions(sessionId: number, role: SocketRole = 'student'): CaptionState {
+export function useCaptions(sessionId: number): CaptionState {
   const [state, dispatch] = useReducer(captionReducer, initialCaptionState);
   const { server } = useConnectivity();
 
@@ -30,7 +29,7 @@ export function useCaptions(sessionId: number, role: SocketRole = 'student'): Ca
     const connect = () => {
       dispatch({ type: 'connecting' });
       socket = new WebSocket(
-        captionSocketUrl(sessionId, window.location, role, deviceLabel(navigator.userAgent)),
+        captionSocketUrl(sessionId, window.location, deviceLabel(navigator.userAgent)),
       );
       socket.onopen = () => {
         attempt = 0;
@@ -57,7 +56,7 @@ export function useCaptions(sessionId: number, role: SocketRole = 'student'): Ca
       window.clearTimeout(timer);
       socket?.close();
     };
-  }, [sessionId, server, role]);
+  }, [sessionId, server]);
 
   return state;
 }

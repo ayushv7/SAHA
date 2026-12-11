@@ -81,9 +81,13 @@ export function QuizRunner({
   // A correct answer: one soft green wash over the card (a fade, so Reduced keeps it).
   const celebrate = () => {
     if (level === 'off') return;
+    // Theme colours, read from CSS so the wash suits light and dark paper.
+    const css = getComputedStyle(document.documentElement);
+    const sheet = css.getPropertyValue('--sheet').trim();
+    const wash = css.getPropertyValue('--success-wash').trim();
     void animate(
       cardScope.current,
-      { backgroundColor: ['#fffefb', '#e6f2ef', '#fffefb'] },
+      { backgroundColor: [sheet, wash, sheet] },
       { duration: DURATION.lg / 1000 },
     );
   };

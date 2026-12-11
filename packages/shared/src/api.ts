@@ -23,7 +23,8 @@ export interface ChapterSummary {
   created_at: string;
 }
 
-export type ChapterFileKind = 'pdf' | 'notes';
+/** shared: a file the teacher shared during a live class. */
+export type ChapterFileKind = 'pdf' | 'notes' | 'shared';
 
 export interface ChapterFile {
   id: number;
@@ -48,6 +49,8 @@ export interface TranscriptLine {
   text: string;
   /** Milliseconds from the start of the session. */
   offset_ms: number;
+  /** True once a teacher has corrected the line. */
+  corrected?: boolean;
 }
 
 export type SessionStatus = 'live' | 'ended';
@@ -168,4 +171,55 @@ export interface Diagram {
 export interface DiagramSet {
   extractor: ProviderStatus;
   diagrams: Diagram[];
+}
+
+// ---------- Teacher server ----------
+
+export interface TeacherHealth {
+  lan_host: string;
+  /** Port students use (the student app), for join links and the QR code. */
+  student_port: number;
+  pin_set: boolean;
+}
+
+export interface AuthStatus {
+  pin_set: boolean;
+  logged_in: boolean;
+  /** Sent on every write as X-CSRF-Token; only present when logged in. */
+  csrf_token: string | null;
+}
+
+export interface ReviewItem {
+  chapter_id: number;
+  chapter_title: string;
+  diagram_id: string;
+  diagram_title: string;
+  node_id: string;
+  label: string;
+  label_short: string;
+  page: number;
+  detail: string;
+}
+
+export interface TopicInsight {
+  topic: string;
+  answers: number;
+  correct: number;
+}
+
+/** Aggregate only: answers from every device together, never per student. */
+export interface ChapterInsights {
+  chapter_id: number;
+  chapter_title: string;
+  answers: number;
+  topics: TopicInsight[];
+}
+
+export interface Overview {
+  chapters: number;
+  classes_held: number;
+  answers: number;
+  correct: number;
+  live: SessionSummary | null;
+  recent: ChapterSummary[];
 }

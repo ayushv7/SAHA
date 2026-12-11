@@ -293,7 +293,7 @@
   animation: drawer-in var(--dur-md) var(--ease-out);
 }
 .drawer::backdrop {
-  background: rgb(28 31 36 / 0.45);
+  background: var(--backdrop);
   animation: fade-in var(--dur-sm) var(--ease-out);
 }
 @keyframes drawer-in {
@@ -397,7 +397,7 @@
   overflow: visible;
 }
 .sheet::backdrop {
-  background: rgb(28 31 36 / 0.45);
+  background: var(--backdrop);
   animation: fade-in var(--dur-md) var(--ease-out);
 }
 .sheet__panel {
@@ -406,7 +406,7 @@
   padding: var(--space-5) var(--space-5) var(--space-6);
   background: var(--sheet);
   border-left: 1px solid var(--rule);
-  box-shadow: -8px 0 32px rgb(28 31 36 / 0.12);
+  box-shadow: -8px 0 32px var(--backdrop);
 }
 .sheet__header {
   display: flex;
@@ -460,7 +460,7 @@
 }
 .pathway-card__check circle {
   fill: none;
-  stroke: var(--rule-strong);
+  stroke: var(--slate);
   stroke-width: 1.5;
 }
 .pathway-card--on .pathway-card__check circle {
@@ -469,7 +469,7 @@
 }
 .pathway-card__check path {
   fill: none;
-  stroke: #fff;
+  stroke: var(--on-teal);
   stroke-width: 2.5;
   stroke-linecap: round;
   stroke-linejoin: round;
@@ -617,9 +617,7 @@
   color: var(--teal);
 }
 .entry:hover {
-  box-shadow:
-    0 1px 0 var(--rule),
-    0 16px 40px rgb(28 31 36 / 0.1);
+  box-shadow: var(--shadow-lift);
 }
 @media (max-width: 767px) {
   .entries .entry {
@@ -752,4 +750,21 @@
 }
 .progress-chapter h2 {
   font-size: var(--step-2);
+}
+
+/* Mouse effects: depth for the hero-card tilt (Motion Full + fine pointer only, set in JS). */
+.entries {
+  perspective: 1200px;
+}
+.entry {
+  transform-style: preserve-3d;
+}
+/* Links: the underline thickens and slides a little further from the text on hover. */
+a:not(.button):not(.chip):not(.sidebar__link):not(.tabbar__link) {
+  transition:
+    text-decoration-thickness var(--dur-xs) var(--ease-out),
+    text-underline-offset var(--dur-xs) var(--ease-out);
+}
+a:not(.button):not(.chip):not(.sidebar__link):not(.tabbar__link):hover {
+  text-underline-offset: calc(0.18em + 2px * var(--move));
 }

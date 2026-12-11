@@ -17,6 +17,22 @@
   --focus: #1c1f24;
   --focus-halo: #f8f6f1;
   --shadow-sheet: 0 1px 0 var(--rule), 0 8px 24px rgb(28 31 36 / 0.06);
+  --shadow-lift: 0 1px 0 var(--rule), 0 16px 40px rgb(28 31 36 / 0.1);
+  --backdrop: rgb(28 31 36 / 0.45);
+  /* Text on solid fills. */
+  --on-teal: #ffffff;
+  --on-orange: #ffffff;
+  --orange-strong: #9a3412;
+  /* The caption box stays dark in every theme. */
+  --captions-bg: #1c1f24;
+  --captions-fg: #f8f6f1;
+  --captions-muted: #d1d5db;
+  --captions-accent: #9fe3d6;
+  /* Highlights: key terms, search matches, the cited sentence flash. */
+  --mark-bg: #fde68a;
+  --mark-fg: #1c1f24;
+  /* The soft wash on a correct quiz answer. */
+  --success-wash: #e6f2ef;
   --radius-sheet: 7px;
   --texture-opacity: 0.045;
 
@@ -134,4 +150,53 @@
   --dur-sm: 0ms;
   --dur-md: 0ms;
   --dur-lg: 0ms;
+}
+
+/* Dark paper: the same calm, warm feel at night. Every text pairing meets WCAG 2.2 AA. */
+:root[data-theme='dark'] {
+  --paper: #16181b;
+  --sheet: #1e2024;
+  --surface: #25282d;
+  --ink: #ece7dc;
+  --slate: #adb1b8;
+  --rule: #34373d;
+  --rule-strong: #50545b;
+  --teal: #3ebba4;
+  --teal-ink: #5fd0ba;
+  --teal-wash: #173a34;
+  --orange: #f29a66;
+  --orange-wash: #3a2419;
+  --orange-strong: #f6b48d;
+  --focus: #ece7dc;
+  --focus-halo: #16181b;
+  --on-teal: #0f1715;
+  --on-orange: #1a0f08;
+  --shadow-sheet: 0 1px 0 var(--rule), 0 8px 24px rgb(0 0 0 / 0.35);
+  --shadow-lift: 0 1px 0 var(--rule), 0 16px 40px rgb(0 0 0 / 0.5);
+  --backdrop: rgb(0 0 0 / 0.6);
+  --captions-bg: #0d0e10;
+  --captions-fg: #f2eee6;
+  --captions-muted: #c9ccd1;
+  --mark-bg: #e9d27a;
+  --success-wash: #173a34;
+  --texture-opacity: 0.03;
+}
+/* High contrast wins over either theme: pure black on white, or white on black in dark. */
+:root[data-theme='dark'][data-contrast='high'] {
+  --paper: #000000;
+  --sheet: #000000;
+  --surface: #000000;
+  --ink: #ffffff;
+  --slate: #e5e5e5;
+  --rule: #ffffff;
+  --rule-strong: #ffffff;
+  --teal: #7ce0cd;
+  --teal-ink: #7ce0cd;
+  --teal-wash: #000000;
+  --orange: #ffb38a;
+  --orange-wash: #000000;
+  --focus: #ffffff;
+  --shadow-sheet: none;
+  --shadow-lift: none;
+  --texture-opacity: 0;
 }

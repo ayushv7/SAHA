@@ -34,22 +34,20 @@ describe('app shell', () => {
     expect(await screen.findByText('Demo mode')).toBeInTheDocument();
   });
 
-  it('shows the empty state for teachers with no chapters', async () => {
-    vi.stubGlobal('fetch', vi.fn(fakeFetch({ '/api/chapters': [] })));
-    renderAt('/teacher');
-    expect(await screen.findByText('No chapters yet.')).toBeInTheDocument();
-    expect(document.title).toBe('Your chapters · SAHA');
-  });
-
-  it('shows an error state with retry when the server is down', async () => {
+  it('shows an error state with retry when the server is down and nothing is saved', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(() => Promise.reject(new TypeError('Failed to fetch'))),
     );
-    renderAt('/teacher');
+    renderAt('/learn/1');
     const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('Cannot reach the school server');
+    expect(alert).toHaveTextContent('not been opened on this device yet');
     expect(within(alert).getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  });
+
+  it('has no teacher area: /teacher is not a student page', () => {
+    renderAt('/teacher');
+    expect(screen.getByRole('heading', { level: 1, name: 'Page not found' })).toBeInTheDocument();
   });
 
   it('falls back to chapters saved on this device when the server is down', async () => {
@@ -142,9 +140,6 @@ describe('accessibility (axe) on every route', () => {
     ['/pathways', 'Pathways'],
     ['/pathways/reading', 'Reading'],
     ['/profile', 'Profile'],
-    ['/teacher', 'Your chapters'],
-    ['/teacher/upload', 'Upload a chapter'],
-    ['/teacher/session', 'Start a class session'],
     ['/learn/1', 'Electric circuits'],
     ['/learn/1/quiz', 'Practice quiz'],
     [

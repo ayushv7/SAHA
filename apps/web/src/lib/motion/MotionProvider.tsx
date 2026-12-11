@@ -1,27 +1,8 @@
-import { useLayoutEffect, type ReactNode } from 'react';
-import { MotionConfig, MotionGlobalConfig } from 'motion/react';
-import { DURATION, EASE_OUT } from '.';
+import type { ReactNode } from 'react';
+import { MotionLevelProvider } from '@saha/ui/MotionLevelProvider';
 import { useMotionLevel } from './useMotionLevel';
 
-/**
- * Applies the motion level everywhere: `motion` components (Reduced → opacity only via
- * reducedMotion="always"; Off → instant), and CSS through <html data-motion>.
- */
+/** The student app's motion level: the learner's setting, else ALO's "No motion". */
 export function MotionProvider({ children }: { children: ReactNode }) {
-  const level = useMotionLevel();
-
-  // Before paint, so the first animations after a change already respect the level.
-  useLayoutEffect(() => {
-    MotionGlobalConfig.instantAnimations = level === 'off';
-    document.documentElement.dataset.motion = level;
-  }, [level]);
-
-  return (
-    <MotionConfig
-      reducedMotion={level === 'full' ? 'never' : 'always'}
-      transition={{ duration: DURATION.md / 1000, ease: EASE_OUT }}
-    >
-      {children}
-    </MotionConfig>
-  );
+  return <MotionLevelProvider level={useMotionLevel()}>{children}</MotionLevelProvider>;
 }

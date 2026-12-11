@@ -13,6 +13,7 @@
   "dependencies": {
     "@fontsource/atkinson-hyperlegible": "^5.3.1",
     "@fontsource/source-serif-4": "^5.3.2",
+    "@saha/ui": "*",
     "idb": "^8.0.4",
     "lucide-react": "^1.90.0",
     "minisearch": "^7.2.0",

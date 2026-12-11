@@ -1,0 +1,152 @@
+import type {
+  AuthStatus,
+  ChapterDetail,
+  ChapterFile,
+  ChapterInsights,
+  ChapterSummary,
+  Overview,
+  ReviewItem,
+  SessionStatus,
+  SessionSummary,
+  TeacherHealth,
+  TranscriptLine,
+} from '@saha/shared';
+
+export class ApiError extends Error {
+  readonly status: number;
+  /** Seconds to wait, when the server asked (login back-off). */
+  readonly retryAfter: number | null;
+
+  constructor(message: string, status: number, retryAfter: number | null = null) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.retryAfter = retryAfter;
+  }
+}
+
+/** The login's CSRF token, sent on every write. Kept in memory only, never in storage. */
+let csrfToken: string | null = null;
+export function setCsrfToken(token: string | null): void {
+  csrfToken = token;
+}
+
+function detailOf(body: unknown, fallback: string): string {
+  if (typeof body === 'object' && body !== null && 'detail' in body) {
+    const { detail } = body;
+    if (typeof detail === 'string') return detail;
+    if (Array.isArray(detail)) return 'Some fields are missing or invalid.';
+  }
+  return fallback;
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers);
+  headers.set('Accept', 'application/json');
+  const method = (init.method ?? 'GET').toUpperCase();
+  if (method !== 'GET' && csrfToken) headers.set('X-CSRF-Token', csrfToken);
+  let response: Response;
+  try {
+    response = await fetch(path, { ...init, headers, credentials: 'same-origin' });
+  } catch (cause) {
+    if (cause instanceof DOMException && cause.name === 'AbortError') throw cause;
+    throw new ApiError('Cannot reach the teacher server. Check that it is running.', 0);
+  }
+  const body: unknown = await response.json().catch(() => null);
+  if (!response.ok) {
+    const retry = response.headers.get('Retry-After');
+    throw new ApiError(
+      detailOf(body, `The server answered ${response.status}.`),
+      response.status,
+      retry ? Number(retry) : null,
+    );
+  }
+  return body as T;
+}
+
+const json = (method: string, body: unknown): RequestInit => ({
+  method,
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify(body),
+});
+const opt = (signal?: AbortSignal): RequestInit => (signal ? { signal } : {});
+
+export const api = {
+  health: (signal?: AbortSignal) => request<TeacherHealth>('/api/teacher/health', opt(signal)),
+  auth: (signal?: AbortSignal) => request<AuthStatus>('/api/teacher/auth', opt(signal)),
+  setUp: (pin: string) => request<AuthStatus>('/api/teacher/auth/setup', json('POST', { pin })),
+  logIn: (pin: string) => request<AuthStatus>('/api/teacher/auth/login', json('POST', { pin })),
+  logOut: () => request<AuthStatus>('/api/teacher/auth/logout', { method: 'POST' }),
+  overview: (signal?: AbortSignal) => request<Overview>('/api/teacher/overview', opt(signal)),
+  chapters: (signal?: AbortSignal) => request<ChapterSummary[]>('/api/chapters', opt(signal)),
+  chapter: (id: number, signal?: AbortSignal) =>
+    request<ChapterDetail>(`/api/chapters/${id}`, opt(signal)),
+  sessions: (status: SessionStatus, signal?: AbortSignal) =>
+    request<SessionSummary[]>(`/api/sessions?status=${status}`, opt(signal)),
+  session: (id: number, signal?: AbortSignal) =>
+    request<SessionSummary>(`/api/sessions/${id}`, opt(signal)),
+  startClass: (chapterId: number) =>
+    request<SessionSummary>('/api/teacher/sessions', json('POST', { chapter_id: chapterId })),
+  endClass: (id: number) =>
+    request<SessionSummary>(`/api/teacher/sessions/${id}/end`, { method: 'POST' }),
+  correctLine: (sessionId: number, seq: number, text: string) =>
+    request<TranscriptLine>(
+      `/api/teacher/sessions/${sessionId}/lines/${seq}`,
+      json('PUT', { text }),
+    ),
+  shareFile: (chapterId: number, file: File) => {
+    const form = new FormData();
+    form.set('file', file);
+    return request<ChapterFile>(`/api/teacher/chapters/${chapterId}/files`, {
+      method: 'POST',
+      body: form,
+    });
+  },
+  reviewQueue: (signal?: AbortSignal) =>
+    request<ReviewItem[]>('/api/teacher/diagrams/review', opt(signal)),
+  verifyLabel: (item: ReviewItem, label: string, labelShort: string) =>
+    request<ReviewItem>(
+      `/api/teacher/diagrams/${item.chapter_id}/${item.diagram_id}/${item.node_id}/verify`,
+      json('POST', { label, label_short: labelShort }),
+    ),
+  insights: (chapterId: number, signal?: AbortSignal) =>
+    request<ChapterInsights>(`/api/teacher/insights/${chapterId}`, opt(signal)),
+};
+
+/**
+ * Uploads a chapter with progress (fetch cannot report upload progress, so this uses XHR).
+ * `onProgress` gets 0–1 while bytes are sent; the server then reads the PDF.
+ */
+export function uploadChapter(
+  form: FormData,
+  onProgress: (fraction: number) => void,
+): Promise<ChapterDetail> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/teacher/chapters');
+    xhr.withCredentials = true;
+    xhr.setRequestHeader('Accept', 'application/json');
+    if (csrfToken) xhr.setRequestHeader('X-CSRF-Token', csrfToken);
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable) onProgress(event.loaded / event.total);
+    };
+    xhr.onload = () => {
+      let body: unknown = null;
+      try {
+        body = JSON.parse(xhr.responseText);
+      } catch {
+        body = null;
+      }
+      if (xhr.status >= 200 && xhr.status < 300) resolve(body as ChapterDetail);
+      else reject(new ApiError(detailOf(body, `The server answered ${xhr.status}.`), xhr.status));
+    };
+    xhr.onerror = () => {
+      reject(new ApiError('Cannot reach the teacher server. Check that it is running.', 0));
+    };
+    xhr.send(form);
+  });
+}
+
+export function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : 'Something went wrong.';
+}

@@ -71,7 +71,7 @@ h3 {
 }
 .quiz h2 {
   padding-bottom: var(--space-3);
-  border-bottom: 2px solid rgb(194 65 12 / 0.35);
+  border-bottom: 2px solid color-mix(in srgb, var(--orange) 35%, transparent);
 }
 .quiz__bar {
   background: var(--rule);
@@ -676,18 +676,18 @@ h3 {
   max-width: none;
 }
 .captions__now {
-  color: #9fe3d6;
+  color: var(--captions-accent);
   font-weight: 700;
 }
 .key-term {
-  background: #fde68a;
-  color: var(--ink);
+  background: var(--mark-bg);
+  color: var(--mark-fg);
   border-radius: 2px;
   padding: 0 0.1em;
 }
 .captions .key-term {
-  background: #fde68a;
-  color: #1c1f24;
+  background: var(--mark-bg);
+  color: var(--mark-fg);
 }
 :root[data-contrast='high'] .key-term {
   background: #fff;
@@ -816,4 +816,9 @@ h3 {
   fill: none;
   stroke: var(--orange);
   stroke-width: 2;
+}
+
+/* Dark theme: the noise lightens instead of darkening the paper. */
+:root[data-theme='dark'] body::before {
+  filter: invert(1);
 }

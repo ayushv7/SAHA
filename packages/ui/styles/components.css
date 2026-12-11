@@ -76,7 +76,7 @@ main:focus {
   border: 2px solid var(--teal);
   border-radius: var(--radius);
   background: var(--teal);
-  color: #fff;
+  color: var(--on-teal);
   font: inherit;
   font-weight: 700;
   text-decoration: none;
@@ -105,7 +105,7 @@ main:focus {
   border-color: var(--orange);
 }
 .button--warning:hover {
-  background: #9a3412;
+  background: var(--orange-strong);
 }
 .button-row {
   display: flex;
@@ -300,8 +300,8 @@ fieldset {
 
 /* ---------- Captions ---------- */
 .captions {
-  background: var(--ink);
-  color: var(--paper);
+  background: var(--captions-bg);
+  color: var(--captions-fg);
   border-radius: var(--radius);
   padding: var(--space-5) var(--space-6);
   min-height: 12rem;
@@ -313,7 +313,7 @@ fieldset {
   margin: 0 0 var(--space-4);
   max-width: none;
   font-size: var(--step-1);
-  color: #d1d5db;
+  color: var(--captions-muted);
 }
 .captions__current {
   font-size: var(--caption-size);
@@ -322,7 +322,7 @@ fieldset {
   max-width: 40ch;
 }
 .captions__current--partial {
-  color: #e5e7eb;
+  color: var(--captions-muted);
 }
 :root[data-contrast='high'] .captions {
   background: #000;
@@ -390,7 +390,7 @@ fieldset {
   color: var(--ink);
 }
 .settings-dialog::backdrop {
-  background: rgb(17 24 39 / 0.55);
+  background: var(--backdrop);
 }
 .settings-dialog__header {
   display: flex;
@@ -449,8 +449,8 @@ fieldset {
   font-size: var(--step-1);
 }
 .transcript mark {
-  background: #fde68a;
-  color: var(--ink);
+  background: var(--mark-bg);
+  color: var(--mark-fg);
 }
 :root[data-contrast='high'] .transcript mark {
   background: #000;
@@ -585,7 +585,7 @@ mark.spoken {
 .chip--mode[aria-pressed='true'] {
   background: var(--teal);
   border-color: var(--teal);
-  color: #fff;
+  color: var(--on-teal);
 }
 .modes {
   display: flex;
@@ -685,7 +685,7 @@ mark.spoken {
 }
 @keyframes cite-flash {
   0% {
-    background: #fde68a;
+    background: var(--mark-bg);
   }
   100% {
     background: var(--teal-wash);

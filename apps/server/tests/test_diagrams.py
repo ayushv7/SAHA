@@ -38,9 +38,11 @@ def test_diagram_fixture_is_a_connected_grounded_graph() -> None:
         assert not unsupported, f"{node.id} detail not on page {node.page}: {unsupported}"
 
 
-def test_diagrams_are_served_for_the_sample_chapter(client: TestClient) -> None:
-    chapter = upload_chapter(client, notes=False)
-    body = client.get(f"/api/chapters/{chapter['id']}/diagrams").json()
+def test_diagrams_are_served_for_the_sample_chapter(
+    student: TestClient, teacher: TestClient
+) -> None:
+    chapter = upload_chapter(teacher, notes=False)
+    body = student.get(f"/api/chapters/{chapter['id']}/diagrams").json()
     assert body["extractor"] == {"kind": "diagram", "name": "Pre-verified graph", "simulated": True}
     assert [d["id"] for d in body["diagrams"]] == ["parallel-circuit"]
-    assert client.get("/api/chapters/99/diagrams").status_code == 404
+    assert student.get("/api/chapters/99/diagrams").status_code == 404

@@ -90,16 +90,10 @@ export const api = {
     request<Quiz>(`/api/chapters/${chapterId}/quiz`, signal ? { signal } : {}),
   syncAttempts: (attempts: QuizAttempt[]) =>
     request<SyncResult>('/api/quiz-attempts', jsonInit('POST', attempts)),
-  uploadChapter: (form: FormData) =>
-    request<ChapterDetail>('/api/chapters', { method: 'POST', body: form }),
   sessions: (status: SessionStatus, signal?: AbortSignal) =>
     request<SessionSummary[]>(`/api/sessions?status=${status}`, signal ? { signal } : {}),
   session: (id: number, signal?: AbortSignal) =>
     request<SessionSummary>(`/api/sessions/${id}`, signal ? { signal } : {}),
-  startSession: (chapterId: number) =>
-    request<SessionSummary>('/api/sessions', jsonInit('POST', { chapter_id: chapterId })),
-  endSession: (id: number) =>
-    request<SessionSummary>(`/api/sessions/${id}/end`, { method: 'POST' }),
 };
 
 export function errorMessage(error: unknown): string {
