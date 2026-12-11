@@ -37,3 +37,15 @@ export function reviseNext(mastery: TopicMastery[]): TopicMastery | null {
     m.mastery < best.mastery || (m.mastery === best.mastery && wrong(m) > wrong(best)) ? m : best,
   );
 }
+
+/** Overall mastery for ALO: answered and correct on latest attempts, and the weakest topic. */
+export function masterySummary(
+  questions: QuizQuestion[],
+  attempts: QuizAttempt[],
+): { answered: number; correct: number; weakestTopic: string | null } | null {
+  const topics = topicMastery(questions, attempts);
+  const answered = topics.reduce((n, t) => n + t.answered, 0);
+  if (answered === 0) return null;
+  const correct = topics.reduce((n, t) => n + t.correct, 0);
+  return { answered, correct, weakestTopic: reviseNext(topics)?.topic ?? null };
+}

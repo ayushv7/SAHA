@@ -6,6 +6,7 @@ import { playbackAt } from '../../lib/lecturePlayback';
 import { useAsync } from '../../lib/useAsync';
 import { useCaptions } from '../../lib/useCaptions';
 import { useConnectivity } from '../../stores/network';
+import { reducedMotion } from '../../lib/motion';
 
 const TICK_MS = 100;
 
@@ -16,7 +17,7 @@ function LiveClass({ sessionId, title }: { sessionId: number; title: string }) {
     <>
       <p className="hero-captions__label">
         <span className="badge badge--live">Live now</span> {title}.{' '}
-        <Link to={`/student/live/${sessionId}`}>Open full captions</Link>
+        <Link to={`/classroom/${sessionId}`}>Open full captions</Link>
       </p>
       <div className="captions hero-captions__box">
         <ol className="captions__history">
@@ -32,7 +33,7 @@ function LiveClass({ sessionId, title }: { sessionId: number; title: string }) {
 
 function ScriptedDemo() {
   const id = useId();
-  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const reduce = reducedMotion();
   const [elapsed, setElapsed] = useState(0);
   // Auto-plays, with Pause (WCAG 2.2.2); waits for Play when reduced motion is requested.
   const [playing, setPlaying] = useState(!reduce);

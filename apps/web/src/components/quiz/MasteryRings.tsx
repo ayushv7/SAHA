@@ -63,7 +63,7 @@ export function MasteryRings({ mastery, chapterId }: MasteryRingsProps) {
           </p>
           <Link
             className="button button--secondary button--compact"
-            to={`/student/chapter/${chapterId}/quiz?topic=${encodeURIComponent(next.topic)}`}
+            to={`/learn/${chapterId}/quiz?topic=${encodeURIComponent(next.topic)}`}
           >
             Practise {next.topic}
           </Link>

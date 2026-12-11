@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { api } from '../api';
 import { connectivity, useConnectivity, useNetwork } from '../../stores/network';
 import { refreshPending, syncNow } from './sync';
+import { reducedMotion } from '../motion';
 
 const PING_MS = 10_000;
 /** Faster re-checks while the server is unreachable, so syncing resumes soon after it returns. */
@@ -49,7 +50,7 @@ export function useConnectivityMonitor(): void {
   // Drain the queue when the server comes back, and keep retrying while it is up.
   useEffect(() => {
     if (!server) return;
-    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const reduce = reducedMotion();
     void syncNow(reduce ? 0 : 350);
     const id = window.setInterval(() => {
       if (connectivity(useNetwork.getState()).server) void syncNow();

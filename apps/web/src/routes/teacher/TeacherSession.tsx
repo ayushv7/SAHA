@@ -15,16 +15,25 @@ import { ErrorState, Loading, Notice } from '../../components/Status';
 import { useAnnouncer } from '../../stores/announcer';
 import { NotFound } from '../NotFound';
 
-function JoinPanel({ url, lanHost }: { url: string; lanHost: string | null }) {
+/** Four-digit class code students can type at /classroom instead of scanning. */
+export function classCode(sessionId: number): string {
+  return String(sessionId).padStart(4, '0');
+}
+
+function JoinPanel({ url, lanHost, code }: { url: string; lanHost: string | null; code: string }) {
   return (
     <section className="join" aria-labelledby="join-title">
       <h2 id="join-title">Join on your phone</h2>
       <QrCode text={url} label={`QR code that opens ${url}`} />
+      <p className="join__code">
+        Class code <strong>{code}</strong>
+      </p>
       <p className="join__url">
         <code>{url}</code>
       </p>
       <p className="field__hint">
-        Scan with the phone camera while connected to the school Wi-Fi. No app or account needed.
+        Scan with the phone camera while connected to the school Wi-Fi, or open SAHA and enter the
+        class code under Classroom. No app or account needed.
       </p>
       {lanHost === '127.0.0.1' && (
         <p className="field__error">
@@ -69,7 +78,7 @@ function Classroom({ session }: { session: SessionSummary }) {
             <Notice title="Session ended." focusOnMount>
               <p>{captions.lines.length} lines were saved to the chapter.</p>
               <p>
-                <Link to={`/student/chapter/${session.chapter_id}`}>Open the chapter</Link>
+                <Link to={`/learn/${session.chapter_id}`}>Open the chapter</Link>
               </p>
             </Notice>
           ) : (
@@ -101,7 +110,7 @@ function Classroom({ session }: { session: SessionSummary }) {
         </div>
         {!ended && (
           <aside className="classroom__side" aria-label="Joining">
-            <JoinPanel url={url} lanHost={lanHost} />
+            <JoinPanel url={url} lanHost={lanHost} code={classCode(session.id)} />
             <DeviceList devices={captions.devices} />
           </aside>
         )}

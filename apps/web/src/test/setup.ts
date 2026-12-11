@@ -6,6 +6,7 @@ import { afterEach, beforeEach } from 'vitest';
 import { resetDatabaseForTests } from '../lib/offline/db';
 import { useSync } from '../lib/offline/sync';
 import { useNetwork } from '../stores/network';
+import { defaultProfile, useProfile } from '../stores/settings';
 
 // jsdom lacks modal dialogs and matchMedia; these stand-ins follow the browser behaviour we use.
 HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
@@ -33,6 +34,8 @@ beforeEach(() => {
   resetDatabaseForTests();
   useNetwork.setState({ demo: 'online', browserOnline: true, serverReachable: true });
   useSync.setState({ pending: 0, syncing: false, version: 0 });
+  // Most tests start as a returning learner; onboarding has its own tests.
+  useProfile.setState({ ...defaultProfile, onboarded: true });
 });
 
 afterEach(() => {

@@ -41,7 +41,7 @@ export function TeacherHome() {
               chapters={state.data}
               renderAction={(chapter) => (
                 <div className="button-row">
-                  <Link to={`/student/chapter/${chapter.id}`}>
+                  <Link to={`/learn/${chapter.id}`}>
                     View<span className="visually-hidden"> {chapter.title}</span>
                   </Link>
                   <Link

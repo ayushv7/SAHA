@@ -13,7 +13,7 @@ const TITLE = 'Circuit with a switch, a bulb and two resistors in parallel';
 
 async function openDiagram() {
   const router = createMemoryRouter(routes, {
-    initialEntries: ['/student/chapter/1/diagram/parallel-circuit'],
+    initialEntries: ['/learn/1/diagram/parallel-circuit'],
   });
   render(<RouterProvider router={router} />);
   await screen.findByRole('heading', { level: 1, name: TITLE });

@@ -37,7 +37,22 @@ function wirePath(points: Point[]): string {
   return points.map(([x, y], i) => `${i === 0 ? 'M' : 'L'}${x} ${y}`).join(' ');
 }
 
+/** Full drawing area: x −4…130, y −4…104 (labels sit to the right of the circuit). */
+const VIEW = { x: -4, y: -4, w: 134, h: 108 };
+const ZOOMS = [1, 2, 3] as const;
+
+/** The visible area when zoomed to `zoom` around (cx, cy), kept inside the drawing. */
+export function zoomBox(cx: number, cy: number, zoom: number) {
+  const w = VIEW.w / zoom;
+  const h = VIEW.h / zoom;
+  const x = Math.min(Math.max(cx - w / 2, VIEW.x), VIEW.x + VIEW.w - w);
+  const y = Math.min(Math.max(cy - h / 2, VIEW.y), VIEW.y + VIEW.h - h);
+  return { x, y, w, h };
+}
+
 interface DiagramVoiceProps {
+  /** VisionAdapt: zoom around the current part, with an overview that keeps context. */
+  zoomable?: boolean;
   diagram: Diagram;
   chunks: Chunk[];
   /** Escape moves focus here, out of the diagram. */
@@ -45,7 +60,7 @@ interface DiagramVoiceProps {
 }
 
 /** Explore a circuit by keyboard: arrows follow wires, each part is spoken and sounded in space. */
-export function DiagramVoice({ diagram, chunks, onExit }: DiagramVoiceProps) {
+export function DiagramVoice({ zoomable = false, diagram, chunks, onExit }: DiagramVoiceProps) {
   const id = useId();
   const readAloud = useSettings((s) => s.readAloud);
   const rate = useSettings((s) => s.speechRate);
@@ -59,6 +74,7 @@ export function DiagramVoice({ diagram, chunks, onExit }: DiagramVoiceProps) {
   const [speak, setSpeak] = useState(readAloud);
   const [highContrast, setHighContrast] = useState(siteContrast === 'high');
   const [sound, setSound] = useState<DiagramSound | null>(null);
+  const [zoom, setZoom] = useState<(typeof ZOOMS)[number]>(zoomable ? 2 : 1);
   const soundRef = useRef(sound);
   const ring = useFocusRing(path);
   const current = nodeById(diagram, currentId);
@@ -169,6 +185,21 @@ export function DiagramVoice({ diagram, chunks, onExit }: DiagramVoiceProps) {
         >
           High-contrast diagram
         </button>
+        {zoomable &&
+          ZOOMS.map((z) => (
+            <button
+              key={z}
+              type="button"
+              className="chip chip--mode"
+              aria-pressed={zoom === z}
+              aria-label={`Zoom ${z} times`}
+              onClick={() => {
+                setZoom(z);
+              }}
+            >
+              {z}×
+            </button>
+          ))}
       </div>
 
       {/* role="application" is deliberate: screen readers then pass arrow keys to the explorer
@@ -187,7 +218,14 @@ export function DiagramVoice({ diagram, chunks, onExit }: DiagramVoiceProps) {
         }}
       >
         {/* eslint-enable jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/no-noninteractive-tabindex */}
-        <svg viewBox="-4 -4 134 108" aria-hidden="true" focusable="false">
+        <svg
+          viewBox={(() => {
+            const b = zoomBox(ring[0], ring[1], zoom);
+            return `${b.x} ${b.y} ${b.w} ${b.h}`;
+          })()}
+          aria-hidden="true"
+          focusable="false"
+        >
           {diagram.edges.map((edge) => {
             const from = nodeById(diagram, edge.source);
             const to = nodeById(diagram, edge.target);
@@ -220,6 +258,31 @@ export function DiagramVoice({ diagram, chunks, onExit }: DiagramVoiceProps) {
           <circle className="focus-ring" cx={ring[0]} cy={ring[1]} r={9} />
         </svg>
       </div>
+      {zoom > 1 && (
+        <svg
+          className="diagram__overview"
+          viewBox="-4 -4 134 108"
+          aria-hidden="true"
+          focusable="false"
+        >
+          {diagram.edges.map((edge) => {
+            const from = nodeById(diagram, edge.source);
+            const to = nodeById(diagram, edge.target);
+            if (!from || !to) return null;
+            return (
+              <path
+                key={edge.id}
+                className="wire"
+                d={wirePath([[from.x, from.y], ...edge.via, [to.x, to.y]])}
+              />
+            );
+          })}
+          {(() => {
+            const b = zoomBox(ring[0], ring[1], zoom);
+            return <rect className="diagram__viewport" x={b.x} y={b.y} width={b.w} height={b.h} />;
+          })()}
+        </svg>
+      )}
       <p id={`${id}-help`} className="field__hint">
         Arrow keys follow the wires. Home goes back to the cell. Enter tells you more. Escape leaves
         the diagram.

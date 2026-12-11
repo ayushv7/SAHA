@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import type { Chunk, Citation, QuizQuestion } from '@saha/shared';
 import { recordAttempt } from '../../lib/offline/sync';
@@ -8,6 +8,8 @@ import { isCorrect } from '../../lib/quiz/scoring';
 import { useAttempts } from '../../lib/quiz/useAttempts';
 import { citeSentence } from '../../lib/tutor/sentences';
 import { useAnnouncer } from '../../stores/announcer';
+import { useSettings } from '../../stores/settings';
+import { getSpeechEngine } from '../../lib/speech/useReadAloud';
 import { CitationChip } from '../tutor/CitationChip';
 import { MasteryRings } from './MasteryRings';
 
@@ -23,6 +25,10 @@ export function questionCitation(question: QuizQuestion, chunks: Chunk[]): Citat
 }
 
 interface QuizRunnerProps {
+  /** Read each question and its options aloud; keys 1–4 choose (ALO: Non-visual pathway). */
+  audio?: boolean;
+  /** Shown with the results, e.g. "Why this is on". */
+  resultsExtra?: ReactNode;
   chapterId: number;
   questions: QuizQuestion[];
   /** Every question in the chapter's quiz, for mastery across topics. */
@@ -30,7 +36,14 @@ interface QuizRunnerProps {
   chunks: Chunk[];
 }
 
-export function QuizRunner({ chapterId, questions, allQuestions, chunks }: QuizRunnerProps) {
+export function QuizRunner({
+  audio = false,
+  resultsExtra = null,
+  chapterId,
+  questions,
+  allQuestions,
+  chunks,
+}: QuizRunnerProps) {
   const id = useId();
   const announce = useAnnouncer((s) => s.announce);
   const attempts = useAttempts(chapterId);
@@ -44,6 +57,41 @@ export function QuizRunner({ chapterId, questions, allQuestions, chunks }: QuizR
   const firstOption = useRef<HTMLInputElement>(null);
   const finished = results.length === questions.length && checked === null;
   const question = questions[index];
+
+  // Audio quiz: speak the question and options whenever a new question appears.
+  const rate = useSettings((st) => st.speechRate);
+  const voiceURI = useSettings((st) => st.voiceURI);
+  useEffect(() => {
+    if (!audio || !question || checked !== null) return;
+    const options = question.options.map((o, i) => `Option ${i + 1}: ${o}.`).join(' ');
+    getSpeechEngine().speak(
+      `Question ${index + 1} of ${questions.length}. ${question.prompt} ${options} Press 1 to ${question.options.length} to choose, then Enter to check.`,
+      { rate, voiceURI, onEnd: () => undefined, onError: () => undefined },
+    );
+  }, [audio, question, checked, index, questions.length, rate, voiceURI]);
+
+  // Audio quiz: number keys choose an option.
+  useEffect(() => {
+    if (!audio || !question || checked !== null) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.target instanceof HTMLInputElement && event.target.type === 'text') return;
+      const n = Number(event.key);
+      if (Number.isInteger(n) && n >= 1 && n <= question.options.length) {
+        setChosen(n - 1);
+        setError(null);
+        getSpeechEngine().speak(`Option ${n}: ${question.options[n - 1] ?? ''}.`, {
+          rate,
+          voiceURI,
+          onEnd: () => undefined,
+          onError: () => undefined,
+        });
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [audio, question, checked, rate, voiceURI]);
 
   // After checking, move focus to the feedback so it is read next.
   useEffect(() => {
@@ -69,6 +117,7 @@ export function QuizRunner({ chapterId, questions, allQuestions, chunks }: QuizR
           reachable.
         </p>
         <MasteryRings mastery={topicMastery(allQuestions, attempts)} chapterId={chapterId} />
+        {resultsExtra}
         <div className="button-row">
           <button
             type="button"
@@ -80,7 +129,7 @@ export function QuizRunner({ chapterId, questions, allQuestions, chunks }: QuizR
           >
             Try again
           </button>
-          <Link to={`/student/chapter/${chapterId}`}>Back to the chapter</Link>
+          <Link to={`/learn/${chapterId}`}>Back to the chapter</Link>
         </div>
       </section>
     );
@@ -105,11 +154,18 @@ export function QuizRunner({ chapterId, questions, allQuestions, chunks }: QuizR
     });
     setChecked(correct);
     setResults((r) => [...r, correct]);
-    announce(
-      correct
-        ? 'Correct.'
-        : `Not quite. The answer is: ${question.options[question.answer_index] ?? ''}.`,
-    );
+    const verdict = correct
+      ? 'Correct.'
+      : `Not quite. The answer is: ${question.options[question.answer_index] ?? ''}.`;
+    announce(verdict);
+    if (audio) {
+      getSpeechEngine().speak(`${verdict} ${question.explanation}`, {
+        rate,
+        voiceURI,
+        onEnd: () => undefined,
+        onError: () => undefined,
+      });
+    }
     feedback.current?.focus();
   };
 
@@ -126,6 +182,7 @@ export function QuizRunner({ chapterId, questions, allQuestions, chunks }: QuizR
     <section aria-labelledby={`${id}-q`} className="quiz">
       <p className="quiz__progress">
         Question {index + 1} of {questions.length} · {question.topic}
+        {audio && ' · Audio quiz: press 1 to 4 to choose'}
       </p>
       <div className="quiz__bar" aria-hidden="true">
         <span style={{ width: `${(index / questions.length) * 100}%` }} />

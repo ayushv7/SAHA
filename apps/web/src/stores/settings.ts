@@ -1,42 +1,59 @@
 import { create } from 'zustand';
-import { persist } from 'zustand/middleware';
+import { createJSONStorage, persist, type StateStorage } from 'zustand/middleware';
+import type { SupportId } from '../lib/alo';
+import type { PathwayId } from '../lib/pathways';
 
 export type TextSize = 'standard' | 'large' | 'x-large';
 export type Contrast = 'standard' | 'high';
 export type Spacing = 'standard' | 'wide';
 export type CaptionSize = 'standard' | 'large' | 'x-large';
-export type LessonMode = 'listen' | 'captions';
+export type LessonMode = 'listen' | 'captions' | 'concept' | 'steps';
 
-export interface Settings {
+/** Everything SAHA knows about how this learner likes to learn, saved on this device only. */
+export interface LearnerProfile {
+  /** Chosen at first visit; combinable, changeable any time, never a diagnosis. */
+  pathways: PathwayId[];
+  /** True once the learner has answered or skipped "How do you learn best?". */
+  onboarded: boolean;
+  /** Manual on/off choices that win over ALO's rules. */
+  overrides: Partial<Record<SupportId, boolean>>;
   textSize: TextSize;
   contrast: Contrast;
   spacing: Spacing;
   captionSize: CaptionSize;
-  /** Dyslexia-friendly profile: wider spacing, shorter lines, no ruled lines. */
+  /** Dyslexia-friendly display: wider spacing, shorter lines, no ruled lines. */
   dyslexia: boolean;
   /** Show read-aloud controls (text to speech) across the app. */
   readAloud: boolean;
   speechRate: number;
   /** SpeechSynthesisVoice.voiceURI, or null for the browser default. */
   voiceURI: string | null;
-  lessonMode: LessonMode;
+  /** Null: the view ALO picks from the pathways. */
+  lessonMode: LessonMode | null;
   /** Pre-written tutor answers appear word by word at reading pace (off with reduced motion). */
   typeOutAnswers: boolean;
 }
 
+/** Kept for the many components that read display and speech settings. */
+export type Settings = LearnerProfile;
+
 export type DisplaySettings = Pick<
-  Settings,
+  LearnerProfile,
   'textSize' | 'contrast' | 'spacing' | 'captionSize' | 'dyslexia'
 >;
 
-interface SettingsStore extends Settings {
-  update: (patch: Partial<Settings>) => void;
+interface ProfileStore extends LearnerProfile {
+  update: (patch: Partial<LearnerProfile>) => void;
+  /** Resets display and lesson settings; keeps the chosen pathways. */
   reset: () => void;
 }
 
 export const SPEECH_RATES = [0.75, 1, 1.25, 1.5] as const;
 
-export const defaultSettings: Settings = {
+export const defaultProfile: LearnerProfile = {
+  pathways: [],
+  onboarded: false,
+  overrides: {},
   textSize: 'standard',
   contrast: 'standard',
   spacing: 'standard',
@@ -45,25 +62,57 @@ export const defaultSettings: Settings = {
   readAloud: false,
   speechRate: 1,
   voiceURI: null,
-  lessonMode: 'listen',
+  lessonMode: null,
   typeOutAnswers: true,
 };
 
-export const useSettings = create<SettingsStore>()(
+const PROFILE_KEY = 'saha.profile';
+/** Where settings lived before the LearnerProfile (P0–P6). */
+const LEGACY_KEY = 'saha.settings';
+
+/** Reads the profile, or, on first run after the upgrade, the old settings to migrate them. */
+export const profileStorage: StateStorage = {
+  getItem: (name) => localStorage.getItem(name) ?? localStorage.getItem(LEGACY_KEY),
+  setItem: (name, value) => {
+    localStorage.setItem(name, value);
+    localStorage.removeItem(LEGACY_KEY);
+  },
+  removeItem: (name) => {
+    localStorage.removeItem(name);
+  },
+};
+
+/** Version 1 was the settings store: keep its values, add the profile fields. */
+export function migrateProfile(persisted: unknown, version: number): LearnerProfile {
+  const state = typeof persisted === 'object' && persisted !== null ? persisted : {};
+  const merged: LearnerProfile = { ...defaultProfile, ...state };
+  // Version 1 always stored a lesson view; treat its old default as "automatic".
+  if (version < 2 && merged.lessonMode === 'listen') merged.lessonMode = null;
+  return merged;
+}
+
+export const useSettings = create<ProfileStore>()(
   persist(
     (set) => ({
-      ...defaultSettings,
+      ...defaultProfile,
       update: (patch) => {
         set(patch);
       },
       reset: () => {
-        set(defaultSettings);
+        set(({ pathways, onboarded }) => ({ ...defaultProfile, pathways, onboarded }));
       },
     }),
-    // Settings added later are filled from the defaults by persist's shallow merge.
-    { name: 'saha.settings', version: 1 },
+    {
+      name: PROFILE_KEY,
+      version: 2,
+      storage: createJSONStorage(() => profileStorage),
+      migrate: migrateProfile,
+    },
   ),
 );
+
+/** The learner profile; the same store as useSettings. */
+export const useProfile = useSettings;
 
 /** Mirrors display settings onto <html> data attributes, which tokens.css reads. */
 export function applySettings(settings: DisplaySettings, root: HTMLElement): void {

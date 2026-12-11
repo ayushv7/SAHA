@@ -1,10 +1,10 @@
 import { useEffect, useId, useState } from 'react';
 import { getSpeechEngine } from '../lib/speech/useReadAloud';
 import type { VoiceOption } from '../lib/speech/engine';
-import { SPEECH_RATES, useSettings, type Settings } from '../stores/settings';
+import { SPEECH_RATES, useSettings, type LessonMode, type Settings } from '../stores/settings';
 import { useAnnouncer } from '../stores/announcer';
 
-type ChoiceKey = 'textSize' | 'contrast' | 'spacing' | 'captionSize' | 'lessonMode';
+type ChoiceKey = 'textSize' | 'contrast' | 'spacing' | 'captionSize';
 
 interface Choice<K extends ChoiceKey> {
   key: K;
@@ -42,16 +42,6 @@ const spacing: Choice<'spacing'> = {
     { value: 'wide', label: 'Wide' },
   ],
 };
-const lessonMode: Choice<'lessonMode'> = {
-  key: 'lessonMode',
-  legend: 'Lesson view',
-  hint: 'How chapters open. You can switch on the chapter page too.',
-  options: [
-    { value: 'listen', label: 'Listen (screen reader and read aloud)' },
-    { value: 'captions', label: 'Read with captions and transcripts' },
-  ],
-};
-
 function RadioGroup<K extends ChoiceKey>({ choice }: { choice: Choice<K> }) {
   const id = useId();
   const current = useSettings((s) => s[choice.key]);
@@ -117,6 +107,43 @@ function DyslexiaSetting() {
       </div>
       <p className="field__hint">Wider spacing, shorter lines and no ruled lines.</p>
     </fieldset>
+  );
+}
+
+const LESSON_VIEWS: { value: LessonMode | ''; label: string }[] = [
+  { value: '', label: 'Automatic, from my pathways' },
+  { value: 'listen', label: 'Listen (screen reader and read aloud)' },
+  { value: 'captions', label: 'Captions and transcripts' },
+  { value: 'concept', label: 'ConceptFlow (one idea at a time)' },
+  { value: 'steps', label: 'Step by step' },
+];
+
+function LessonViewSetting() {
+  const id = useId();
+  const lessonMode = useSettings((s) => s.lessonMode);
+  const update = useSettings((s) => s.update);
+  return (
+    <div className="field">
+      <label htmlFor={`${id}-view`}>Lesson view</label>
+      <p className="field__hint" id={`${id}-hint`}>
+        How chapters open. You can switch on the chapter page too.
+      </p>
+      <select
+        id={`${id}-view`}
+        aria-describedby={`${id}-hint`}
+        value={lessonMode ?? ''}
+        onChange={(e) => {
+          const value = e.target.value;
+          update({ lessonMode: value === '' ? null : (value as LessonMode) });
+        }}
+      >
+        {LESSON_VIEWS.map((v) => (
+          <option key={v.value} value={v.value}>
+            {v.label}
+          </option>
+        ))}
+      </select>
+    </div>
   );
 }
 
@@ -246,7 +273,7 @@ export function SettingsPanel({ headingLevel = 2 }: { headingLevel?: 2 | 3 }) {
       </section>
       <section aria-labelledby={`${id}-lessons`} className="form">
         <Heading id={`${id}-lessons`}>Lessons</Heading>
-        <RadioGroup choice={lessonMode} />
+        <LessonViewSetting />
         <TypeOutSetting />
         <ReadAloudSettings />
       </section>

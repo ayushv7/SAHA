@@ -31,7 +31,7 @@ describe('offline quiz', () => {
 
   it('runs by keyboard, gives cited feedback and saves each answer', async () => {
     const user = userEvent.setup();
-    renderAt('/student/chapter/1/quiz?topic=Ohm%27s%20law');
+    renderAt('/learn/1/quiz?topic=Ohm%27s%20law');
     expect(
       await screen.findByRole('heading', { level: 1, name: "Practise: Ohm's law" }),
     ).toBeInTheDocument();
@@ -74,12 +74,12 @@ describe('offline quiz', () => {
   it('works offline from the device copy and syncs answers when back online', async () => {
     const user = userEvent.setup();
     // Open once online so the chapter is saved on the device.
-    const router = renderAt('/student/chapter/1');
+    const router = renderAt('/learn/1');
     await screen.findByRole('heading', { level: 1, name: 'Electric circuits' });
     expect(await screen.findByText('Saved on this device for offline use.')).toBeInTheDocument();
 
     useNetwork.getState().setDemo('offline');
-    await router.navigate('/student/chapter/1/quiz');
+    await router.navigate('/learn/1/quiz');
     expect(
       await screen.findByText('Offline: using the quiz saved on this device.'),
     ).toBeInTheDocument();

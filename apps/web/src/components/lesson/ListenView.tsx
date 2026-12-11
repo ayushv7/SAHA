@@ -5,6 +5,7 @@ import { useSettings } from '../../stores/settings';
 import { ChapterText } from './ChapterText';
 import { chapterSections, chunkAnchor } from './chapterSections';
 import { TranscriptList } from './TranscriptList';
+import { reducedMotion } from '../../lib/motion';
 
 interface PlayerButtonProps {
   label: string;
@@ -52,7 +53,7 @@ function Player({ chapter, focusOnMount }: { chapter: ChapterDetail; focusOnMoun
 
   useEffect(() => {
     if (readingId === null) return;
-    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const reduce = reducedMotion();
     document
       .getElementById(chunkAnchor({ id: readingId }))
       ?.scrollIntoView({ block: 'nearest', behavior: reduce ? 'auto' : 'smooth' });
@@ -126,9 +127,16 @@ function Player({ chapter, focusOnMount }: { chapter: ChapterDetail; focusOnMoun
 }
 
 /** For screen-reader and read-aloud users: chapter text first, in reading order. */
-export function ListenView({ chapter }: { chapter: ChapterDetail }) {
+export function ListenView({
+  chapter,
+  readAloudOn = false,
+}: {
+  chapter: ChapterDetail;
+  readAloudOn?: boolean;
+}) {
   const id = useId();
-  const readAloud = useSettings((s) => s.readAloud);
+  // On when the learner turned it on, or ALO did for the Non-visual pathway.
+  const readAloud = useSettings((s) => s.readAloud) || readAloudOn;
   const update = useSettings((s) => s.update);
   // Turning read aloud on replaces the button that was pressed; focus moves to Play instead.
   const [justEnabled, setJustEnabled] = useState(false);

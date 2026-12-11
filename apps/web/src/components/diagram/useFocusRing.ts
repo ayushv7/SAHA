@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { pointAlong, type Point } from '../../lib/diagram/navigation';
+import { reducedMotion } from '../../lib/motion';
 
 const DURATION_MS = 320;
 
@@ -7,7 +8,7 @@ const DURATION_MS = 320;
 export function useFocusRing(path: Point[]): Point {
   const key = path.map((p) => p.join(',')).join(' ');
   const [frame, setFrame] = useState<{ key: string; point: Point } | null>(null);
-  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const reduce = reducedMotion();
   const animate = !reduce && path.length > 1;
 
   useEffect(() => {

@@ -1,45 +1,100 @@
 import { useId, useState } from 'react';
 import { Link } from 'react-router';
+import type { SessionSummary } from '@saha/shared';
+import { useSupports } from '../../lib/alo/useSupports';
 import { api } from '../../lib/api';
+import { formatBytes } from '../../lib/format';
+import { keyTermsFrom } from '../../lib/keyTerms';
+import { loadChapterBundle, type LoadedBundle } from '../../lib/offline/chapters';
 import { useAsync } from '../../lib/useAsync';
 import { useCaptions } from '../../lib/useCaptions';
 import { useIdParam } from '../../lib/params';
-import type { SessionSummary } from '@saha/shared';
-import { CaptionDisplay } from '../../components/CaptionDisplay';
+import { CaptionDisplay, type CaptionConfig } from '../../components/CaptionDisplay';
+import { IslSlot } from '../../components/IslSlot';
 import { PageHeader } from '../../components/PageHeader';
 import { ErrorState, Loading, Notice } from '../../components/Status';
+import { WhyThisIsOn } from '../../components/profile/WhyThisIsOn';
 import { NotFound } from '../NotFound';
 
-function Live({ session }: { session: SessionSummary }) {
+function SharedFiles({ bundle }: { bundle: LoadedBundle }) {
+  const id = useId();
+  const { chapter, diagrams } = bundle;
+  return (
+    <section className="section" aria-labelledby={`${id}-files`}>
+      <h2 id={`${id}-files`}>Shared by your teacher</h2>
+      <ul className="record-list">
+        {chapter.files.map((file) => (
+          <li key={file.id}>
+            <a href={file.url} download={file.filename}>
+              {file.filename}
+            </a>
+            <span className="record-list__meta">
+              {file.kind === 'pdf' ? 'PDF' : 'Notes'}, {formatBytes(file.size_bytes)}
+            </span>
+          </li>
+        ))}
+        <li>
+          <Link to={`/learn/${chapter.id}#lesson`}>Chapter text, ready for your screen reader</Link>
+        </li>
+        {diagrams.diagrams.map((d) => (
+          <li key={d.id}>
+            <Link to={`/learn/${chapter.id}/diagram/${d.id}`}>DiagramVoice: {d.title}</Link>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function Live({ session, bundle }: { session: SessionSummary; bundle: LoadedBundle | null }) {
   const id = useId();
   const captions = useCaptions(session.id);
+  const supports = useSupports('classroom');
   const [announce, setAnnounce] = useState(true);
+  const config: CaptionConfig = {
+    large: supports.on('large-captions'),
+    zoom: supports.on('caption-zoom'),
+    primary: supports.on('captions-primary'),
+    questionAlert: supports.on('question-alert'),
+    chunked: supports.on('chunked-lines'),
+    keyTerms: supports.on('key-terms') && bundle ? keyTermsFrom(bundle.quiz.questions) : null,
+    oneLine: supports.on('one-line'),
+  };
 
   return (
     <>
       <PageHeader title={session.chapter_title} eyebrow={`Live class · ${session.subject}`} />
-      <CaptionDisplay captions={captions} announce={announce} />
-      <div className="choice-list">
-        <label htmlFor={`${id}-announce`}>
-          <input
-            id={`${id}-announce`}
-            type="checkbox"
-            checked={announce}
-            onChange={(e) => {
-              setAnnounce(e.target.checked);
-            }}
-          />
-          Read each new line to my screen reader
-        </label>
+      <div className={config.primary ? 'classroom-live classroom-live--primary' : 'classroom-live'}>
+        <div>
+          <CaptionDisplay captions={captions} announce={announce} config={config} />
+          <div className="choice-list">
+            <label htmlFor={`${id}-announce`}>
+              <input
+                id={`${id}-announce`}
+                type="checkbox"
+                checked={announce}
+                onChange={(e) => {
+                  setAnnounce(e.target.checked);
+                }}
+              />
+              Read each new line to my screen reader
+            </label>
+          </div>
+          {captions.connection === 'ended' && (
+            <Notice title="The class has ended.">
+              <p>
+                The full transcript is in the chapter.{' '}
+                <Link to={`/learn/${session.chapter_id}`}>Open {session.chapter_title}</Link>
+              </p>
+            </Notice>
+          )}
+          <WhyThisIsOn supports={supports.inContext} />
+        </div>
+        <aside aria-label="Class materials">
+          {supports.on('isl-slot') && <IslSlot />}
+          {bundle && <SharedFiles bundle={bundle} />}
+        </aside>
       </div>
-      {captions.connection === 'ended' && (
-        <Notice title="The class has ended.">
-          <p>
-            The full transcript is in the chapter.{' '}
-            <Link to={`/student/chapter/${session.chapter_id}`}>Open {session.chapter_title}</Link>
-          </p>
-        </Notice>
-      )}
     </>
   );
 }
@@ -47,7 +102,13 @@ function Live({ session }: { session: SessionSummary }) {
 export function LiveCaptions() {
   const sessionId = useIdParam('sessionId');
   const { state, reload } = useAsync(
-    (signal) => (sessionId ? api.session(sessionId, signal) : Promise.reject(new Error('Bad id'))),
+    async (signal) => {
+      if (!sessionId) throw new Error('Bad id');
+      const session = await api.session(sessionId, signal);
+      // The chapter adds shared files and key terms; captions work without it.
+      const bundle = await loadChapterBundle(session.chapter_id, signal).catch(() => null);
+      return { session, bundle };
+    },
     `session-${String(sessionId)}`,
   );
   if (sessionId === null) return <NotFound />;
@@ -55,5 +116,5 @@ export function LiveCaptions() {
   if (state.status === 'error') {
     return <ErrorState title="Could not join this class." error={state.error} onRetry={reload} />;
   }
-  return <Live session={state.data} />;
+  return <Live session={state.data.session} bundle={state.data.bundle} />;
 }

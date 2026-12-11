@@ -103,7 +103,7 @@ export function UploadChapter() {
             <Link className="button" to={`/teacher/session?chapter=${submission.chapter.id}`}>
               Start a session
             </Link>
-            <Link to={`/student/chapter/${submission.chapter.id}`}>View as a student</Link>
+            <Link to={`/learn/${submission.chapter.id}`}>View as a student</Link>
           </div>
         </Notice>
       )}

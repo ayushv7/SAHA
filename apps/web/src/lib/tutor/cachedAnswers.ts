@@ -17,6 +17,19 @@ import { terms } from './terms';
 
 /** Minimum Dice overlap between question terms for a pre-written answer to count as a match. */
 export const MATCH_THRESHOLD = 0.5;
+/** Share of the question's key terms the retrieved passages must contain to back an answer. */
+export const EVIDENCE_THRESHOLD = 0.6;
+
+/** How much of the question the retrieved passages actually talk about (0–1). */
+export function evidenceCoverage(question: string, passages: readonly Chunk[]): number {
+  const asked = new Set(terms(question));
+  if (asked.size === 0) return 0;
+  const found = new Set(passages.flatMap((p) => terms(p.text)));
+  let covered = 0;
+  for (const t of asked) if (found.has(t)) covered += 1;
+  return covered / asked.size;
+}
+
 /** Passages retrieved per question; shown as "Searched N → k used". */
 export const PASSAGES_USED = 3;
 
@@ -109,8 +122,14 @@ export class CachedAnswersTutor implements TutorProvider {
     const hits = this.index.query(question, { limit: PASSAGES_USED });
     const match = matchCachedAnswer(question, this.answers);
     const pages = match?.answer.pages ?? [];
-    // Grounding check: at least one retrieved passage must come from the answer's pages.
-    const supported = hits.some((h) => h.chunk.page !== null && pages.includes(h.chunk.page));
+    // Grounding checks: a retrieved passage must come from the answer's pages, and the passages
+    // must cover most of what was asked. Otherwise the tutor says it cannot verify the answer.
+    const supported =
+      hits.some((h) => h.chunk.page !== null && pages.includes(h.chunk.page)) &&
+      evidenceCoverage(
+        question,
+        hits.map((h) => h.chunk),
+      ) >= EVIDENCE_THRESHOLD;
     // A mode this answer was not written in falls back to the standard answer.
     const resolved: AnswerMode = match && answerSentences(match.answer, mode) ? mode : 'standard';
     const sentences = match && supported ? answerSentences(match.answer, resolved) : null;

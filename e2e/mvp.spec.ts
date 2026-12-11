@@ -10,6 +10,8 @@ test('MVP journey: steps 1–7', async ({ browser }) => {
 
   await test.step('1. Teacher uploads one chapter (PDF + notes)', async () => {
     await teacher.goto('/teacher/upload');
+    // First visit on this device: the pathway question can be skipped.
+    await teacher.getByRole('button', { name: 'Skip for now' }).click();
     await teacher.getByLabel('Subject').fill('Science');
     await teacher.getByLabel('Chapter title').fill('Electric circuits');
     await teacher.getByLabel('Chapter PDF').setInputFiles(fixture('chapter/electric-circuits.pdf'));
@@ -29,7 +31,7 @@ test('MVP journey: steps 1–7', async ({ browser }) => {
     await expect(teacher.getByRole('img', { name: /^QR code that opens/ })).toBeVisible();
     const sessionId = teacher.url().split('/').pop() ?? '';
 
-    await student.goto(`/student/live/${sessionId}`);
+    await student.goto(`/classroom/${sessionId}`);
     await expect(student.locator('.captions')).toContainText('Good morning');
     await expect(teacher.getByText('1 student device connected')).toBeVisible();
     await expectAccessible(student, 'live captions');
@@ -38,15 +40,15 @@ test('MVP journey: steps 1–7', async ({ browser }) => {
 
   await test.step('3. Transcript appears in the student’s chapter view', async () => {
     await expect(teacher.getByText('Session ended.')).toBeVisible({ timeout: 30_000 });
-    await student.goto('/student/chapter/1');
+    await student.goto('/learn/1');
     await student.getByRole('radio', { name: 'Captions and transcripts' }).check({ force: true });
     await expect(student.locator('.transcript')).toContainText('Good morning. Today we start');
-    await expect(student.getByText('12 lines in total.')).toBeVisible();
+    await expect(student.getByText('13 lines in total.')).toBeVisible();
   });
 
   await test.step('4. Two accessibility setups: screen reader + TTS, and captions/transcript', async () => {
     await student.getByRole('searchbox', { name: 'Search transcripts' }).fill('ohm');
-    await expect(student.getByText(/of 12 lines match/)).toBeVisible();
+    await expect(student.getByText(/of 13 lines match/)).toBeVisible();
     await expectAccessible(student, 'captions view');
 
     await student.getByRole('radio', { name: 'Listen' }).check({ force: true });
@@ -73,16 +75,16 @@ test('MVP journey: steps 1–7', async ({ browser }) => {
     // Make sure the service worker controls the page, as it would after a first visit.
     await student.evaluate(() => navigator.serviceWorker.ready);
     await student.reload();
-    await student.goto('/student/chapter/1/quiz');
+    await student.goto('/learn/1/quiz');
     await student.getByRole('radio', { name: 'A flow of electric charge' }).check();
     await student.getByRole('button', { name: 'Check answer' }).click();
     await expect(student.locator('.status__title', { hasText: 'Correct.' })).toBeVisible();
     await expectAccessible(student, 'quiz');
 
     await context.setOffline(true);
-    await student.goto('/student/chapter/1');
+    await student.goto('/learn/1');
     await expect(student.getByText(/Showing the copy saved on this device/)).toBeVisible();
-    await student.goto('/student/chapter/1/quiz?topic=Resistance');
+    await student.goto('/learn/1/quiz?topic=Resistance');
     await expect(student.getByText('Offline: using the quiz saved on this device.')).toBeVisible();
     await student.getByRole('radio', { name: 'A long, thin wire' }).check();
     await student.getByRole('button', { name: 'Check answer' }).click();
@@ -94,7 +96,7 @@ test('MVP journey: steps 1–7', async ({ browser }) => {
   });
 
   await test.step('7. DiagramVoice: navigate a circuit; an unverified label is spoken as a warning', async () => {
-    await student.goto('/student/chapter/1/diagram/parallel-circuit');
+    await student.goto('/learn/1/diagram/parallel-circuit');
     const canvas = student.getByRole('application');
     await canvas.focus();
     for (const key of ['ArrowUp', 'ArrowRight', 'ArrowRight']) await student.keyboard.press(key);

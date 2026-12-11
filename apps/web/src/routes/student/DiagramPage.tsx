@@ -9,6 +9,7 @@ import { PageHeader } from '../../components/PageHeader';
 import { Empty, ErrorState, Loading } from '../../components/Status';
 import { DiagramVoice } from '../../components/diagram/DiagramVoice';
 import { SourcePane } from '../../components/tutor/SourcePane';
+import { useSupports } from '../../lib/alo/useSupports';
 import { NotFound } from '../NotFound';
 
 function Explorer({ bundle, diagram }: { bundle: LoadedBundle; diagram: Diagram }) {
@@ -17,6 +18,7 @@ function Explorer({ bundle, diagram }: { bundle: LoadedBundle; diagram: Diagram 
   const citation = useCitation((s) => s.open);
   const closeCitation = useCitation((s) => s.close);
   const heading = useRef<HTMLHeadingElement>(null);
+  const supports = useSupports('chapter');
 
   useEffect(
     () => () => {
@@ -44,12 +46,13 @@ function Explorer({ bundle, diagram }: { bundle: LoadedBundle; diagram: Diagram 
             Explore the circuit
           </h2>
           <DiagramVoice
+            zoomable={supports.on('vision-adapt')}
             diagram={diagram}
             chunks={chapter.chunks}
             onExit={() => heading.current?.focus()}
           />
           <p>
-            <Link to={`/student/chapter/${chapter.id}`}>Back to the chapter</Link>
+            <Link to={`/learn/${chapter.id}`}>Back to the chapter</Link>
           </p>
         </section>
         {citation && (
@@ -82,7 +85,7 @@ export function DiagramPage() {
         <PageHeader title="Diagram not found" />
         <Empty title="This chapter has no diagram with that address.">
           <p>
-            <Link to={`/student/chapter/${chapterId}`}>Back to the chapter</Link>
+            <Link to={`/learn/${chapterId}`}>Back to the chapter</Link>
           </p>
         </Empty>
       </>

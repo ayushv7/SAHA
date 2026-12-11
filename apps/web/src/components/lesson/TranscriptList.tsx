@@ -28,7 +28,7 @@ export function TranscriptList({ transcripts, query = '', large = false }: Trans
             {session.status === 'live' && (
               <p>
                 This class is happening now.{' '}
-                <Link to={`/student/live/${session.id}`}>Join captions</Link>
+                <Link to={`/classroom/${session.id}`}>Join captions</Link>
               </p>
             )}
             {shown.length === 0 ? (

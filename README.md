@@ -21,7 +21,30 @@ This is a demo build. Some capabilities are **simulated**. They are labelled in 
 | 6. Quiz, then disconnect: lesson and quiz still work                      | Real: service worker + IndexedDB, answers queue and sync when the server is back           |
 | 7. DiagramVoice: circuit by keyboard, spoken warning for unverified label | Real navigation, speech and spatial audio; **simulated extraction** (pre-verified graph)   |
 
-All seven steps run end to end in `e2e/mvp.spec.ts`, with an axe accessibility check at each step.
+### Student-first pathways
+
+SAHA opens as a student app with two ways in: **Classroom** (live, during class) and
+**Self-Learning** (chapters, after class). At first visit it asks "How do you learn best?" and
+offers five pathways, each named by need with the disability underneath. They can be combined,
+skipped, and changed any time in **Profile**, and they are never a diagnosis. **ALO** (`src/lib/alo`) is a
+set of pure, deterministic rules: it turns pathways, quiz mastery, connectivity and device into
+supports, and "Why this is on" shows its reasons. A manual switch always wins.
+
+| Pathway                        | Classroom                                                       | Self-Learning                                                    | Status                                                                                                     |
+| ------------------------------ | --------------------------------------------------------------- | ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Non-visual (blind)             | Finished lines to the screen reader, shared files, DiagramVoice | Listen view, DiagramVoice, audio quiz (keys 1–4), voice question | Real. Voice question uses the browser's **online** speech service ("Cloud · online"); typing works offline |
+| Low vision                     | Large high-contrast captions with zoom                          | VisionAdapt magnifier, diagram zoom with overview                | Real                                                                                                       |
+| Deaf & hard of hearing         | Captions as main view, "Question asked" alert, ISL slot         | Transcripts first, text tutor, ISL slot                          | Real, except the **ISL slot is empty**: pre-recorded clips only, none recorded yet                         |
+| Reading (dyslexia)             | Short chunked lines, key terms highlighted                      | ConceptFlow read-along, "Simpler" answers first                  | Real                                                                                                       |
+| Focus & sensory (ADHD, autism) | One line at a time, "Now" marker, no motion                     | Step-by-step sections, checkpoints, 3-question short quiz        | Real                                                                                                       |
+
+The tutor answers only when retrieval backs it. If the passages cover less than 60% of the
+question's key terms, it says "I can't verify that from this chapter" and shows the nearest
+sources.
+
+All seven steps run end to end in `e2e/mvp.spec.ts`, and a pathway journey (pick a pathway, join
+the class, open the chapter, ask the tutor, take the quiz offline) in `e2e/pathway.spec.ts`. Both
+run an axe accessibility check at each step.
 
 ## Providers and roadmap
 
@@ -64,8 +87,8 @@ because a container cannot see the host's network address; join links and the QR
 
 1. **Teacher → Upload a chapter**: subject "Science", title "Electric circuits", PDF
    `fixtures/chapter/electric-circuits.pdf`, notes `fixtures/chapter/electric-circuits-notes.md`.
-2. **Start a session** to open the **Classroom** screen. Scan the QR code with a phone on the same
-   Wi-Fi (or open the link in a second tab). Captions appear word by word, and the phone shows up
+2. **Start a session** to open the teacher's classroom screen. Scan the QR code with a phone on the
+   same Wi-Fi, or enter the class code under **Classroom**. Captions appear word by word, and the phone shows up
    under **Connected devices**. Finished lines are announced to screen readers.
 3. Let the lecture finish or press **End session**. Open the chapter as a student: the transcript
    is listed under "Class transcripts" with timestamps.

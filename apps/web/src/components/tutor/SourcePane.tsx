@@ -3,6 +3,7 @@ import type { ChapterDetail, Citation } from '@saha/shared';
 import { useCitation } from '../../stores/citation';
 import { ChapterText, CITED_SPAN_ID } from '../lesson/ChapterText';
 import { longLabel } from './citationLabel';
+import { reducedMotion } from '../../lib/motion';
 
 /** Left half of the split view: the chapter, scrolled to and highlighting the cited sentence. */
 export function SourcePane({ chapter, citation }: { chapter: ChapterDetail; citation: Citation }) {
@@ -29,7 +30,7 @@ export function SourcePane({ chapter, citation }: { chapter: ChapterDetail; cita
       pane.current?.focus();
       return;
     }
-    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const reduce = reducedMotion();
     span.scrollIntoView({ block: 'center', behavior: reduce ? 'auto' : 'smooth' });
     span.focus({ preventScroll: true });
   }, [citation]);

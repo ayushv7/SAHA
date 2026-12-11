@@ -12,13 +12,16 @@ import { OfflineBanner } from '../components/network/OfflineBanner';
 import { SyncCounter } from '../components/network/SyncCounter';
 import { useConnectivityMonitor } from '../lib/offline/useConnectivityMonitor';
 import { useConnectivity } from '../stores/network';
+import { useSupports } from '../lib/alo/useSupports';
+import { OnboardingDialog } from '../components/profile/OnboardingDialog';
 import type { ShellContext } from './shell-context';
 
 const NAV = [
   { to: '/', label: 'Home', end: true },
-  { to: '/teacher', label: 'Teacher', end: false },
-  { to: '/student', label: 'Student', end: false },
-  { to: '/settings', label: 'Settings', end: false },
+  { to: '/classroom', label: 'Classroom', end: false },
+  { to: '/learn', label: 'Learn', end: false },
+  { to: '/pathways', label: 'Pathways', end: false },
+  { to: '/profile', label: 'Profile', end: false },
 ];
 
 function useApplySettings() {
@@ -33,6 +36,15 @@ function useApplySettings() {
 }
 
 /** After client-side navigation, move focus to the new page's heading so screen readers announce it. */
+/** ALO's "No motion" support applies site-wide through a data attribute (see paper.css). */
+function useMotionPreference() {
+  const supports = useSupports('chapter');
+  const noMotion = supports.on('no-motion');
+  useEffect(() => {
+    document.documentElement.dataset.motion = noMotion ? 'reduced' : 'full';
+  }, [noMotion]);
+}
+
 function useFocusOnNavigate() {
   const { pathname } = useLocation();
   const first = useRef(true);
@@ -60,6 +72,7 @@ export function AppShell() {
   useApplySettings();
   useFocusOnNavigate();
   useConnectivityMonitor();
+  useMotionPreference();
   // Re-read the providers when the server comes back (the first load may have been offline).
   useEffect(() => {
     if (server) refreshHealth();
@@ -88,6 +101,9 @@ export function AppShell() {
             </ul>
           </nav>
           <div className="site-header__tools">
+            <NavLink className="site-header__secondary" to="/teacher">
+              For teachers
+            </NavLink>
             <SyncCounter />
             <NetworkSwitch />
             <DemoModeBadge health={health.state} />
@@ -109,6 +125,7 @@ export function AppShell() {
         </div>
       </footer>
       <LiveAnnouncer />
+      <OnboardingDialog />
     </div>
   );
 }

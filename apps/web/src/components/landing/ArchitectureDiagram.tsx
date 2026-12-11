@@ -1,4 +1,5 @@
 import { useId, useState } from 'react';
+import { reducedMotion } from '../../lib/motion';
 
 interface Link {
   id: string;
@@ -44,7 +45,7 @@ function Box({
 export function ArchitectureDiagram() {
   const id = useId();
   const [internetDown, setInternetDown] = useState(false);
-  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const reduce = reducedMotion();
 
   return (
     <figure className="arch" aria-labelledby={`${id}-caption`}>

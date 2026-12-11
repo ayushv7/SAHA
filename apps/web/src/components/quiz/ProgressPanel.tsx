@@ -20,7 +20,7 @@ export function ProgressPanel({ chapterId, quiz }: { chapterId: number; quiz: Qu
           ? `${quiz.questions.length} practice questions. Works offline.`
           : `${score.correct} of ${score.total} correct so far.`}
       </p>
-      <Link className="button" to={`/student/chapter/${chapterId}/quiz`}>
+      <Link className="button" to={`/learn/${chapterId}/quiz`}>
         {score.answered === 0 ? 'Take the quiz' : 'Practise again'}
       </Link>
       {score.answered > 0 && (

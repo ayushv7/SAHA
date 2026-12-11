@@ -131,5 +131,5 @@ export function joinUrl(
   location: Pick<Location, 'protocol' | 'port'>,
 ) {
   const port = location.port ? `:${location.port}` : '';
-  return `${location.protocol}//${lanHost}${port}/student/live/${sessionId}`;
+  return `${location.protocol}//${lanHost}${port}/classroom/${sessionId}`;
 }

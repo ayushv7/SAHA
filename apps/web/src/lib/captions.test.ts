@@ -94,10 +94,10 @@ describe('connection helpers', () => {
       captionSocketUrl(7, { protocol: 'http:', host: '10.0.0.2:8000' }, 'teacher', 'Mac · Safari'),
     ).toBe('ws://10.0.0.2:8000/ws/sessions/7?role=teacher&device=Mac+%C2%B7+Safari');
     expect(joinUrl(7, '192.168.1.20', { protocol: 'http:', port: '5173' })).toBe(
-      'http://192.168.1.20:5173/student/live/7',
+      'http://192.168.1.20:5173/classroom/7',
     );
     expect(joinUrl(7, '192.168.1.20', { protocol: 'http:', port: '' })).toBe(
-      'http://192.168.1.20/student/live/7',
+      'http://192.168.1.20/classroom/7',
     );
   });
 });

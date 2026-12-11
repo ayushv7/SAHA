@@ -13,7 +13,7 @@ import { sampleChunks } from '../../test/sampleChapter';
 const realChapter = { ...chapter, chunks: sampleChunks };
 
 async function openTutor() {
-  const router = createMemoryRouter(routes, { initialEntries: ['/student/chapter/1'] });
+  const router = createMemoryRouter(routes, { initialEntries: ['/learn/1'] });
   render(<RouterProvider router={router} />);
   const region = await screen.findByRole('region', { name: 'Ask about this chapter' });
   await within(region).findByRole('textbox', { name: 'Your question' });
@@ -134,7 +134,11 @@ describe('tutor panel', () => {
       within(tutor).getByRole('textbox', { name: 'Your question' }),
       'Who won the cricket world cup?{Enter}',
     );
-    expect(await within(tutor).findByText(/This chapter does not cover that/)).toBeInTheDocument();
+    expect(
+      await within(tutor).findByText(
+        /I can’t verify that from this chapter\. Nothing in it matches/,
+      ),
+    ).toBeInTheDocument();
     expect(
       within(tutor).getByText(`Searched ${sampleChunks.length} passages → no matches`),
     ).toBeInTheDocument();

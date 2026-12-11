@@ -15,8 +15,8 @@ export const MODE_LABEL: Record<AnswerMode, string> = {
 const ALL_MODES: AnswerMode[] = ['standard', 'simpler', 'example', 'steps'];
 
 export const NO_ANSWER = {
-  'off-topic': 'This chapter does not cover that. Try asking about something in the chapter text.',
-  uncovered: 'I do not have an answer for that. These parts of the chapter look related:',
+  'off-topic': 'I can’t verify that from this chapter. Nothing in it matches your question.',
+  uncovered: 'I can’t verify that from this chapter. These are the nearest sources:',
 } as const;
 
 interface Props {

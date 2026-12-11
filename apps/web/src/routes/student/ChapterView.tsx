@@ -1,5 +1,5 @@
 import { useEffect, useId } from 'react';
-import { Link } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import type { ChapterDetail } from '@saha/shared';
 import { formatBytes, formatDateTime } from '../../lib/format';
 import { loadChapterBundle, type LoadedBundle } from '../../lib/offline/chapters';
@@ -7,6 +7,15 @@ import { useAsync } from '../../lib/useAsync';
 import { useIdParam } from '../../lib/params';
 import { usePolling } from '../../lib/usePolling';
 import { useSettings } from '../../stores/settings';
+import { useSupports } from '../../lib/alo/useSupports';
+import { keyTermsFrom } from '../../lib/keyTerms';
+import { masterySummary } from '../../lib/quiz/mastery';
+import { useAttempts } from '../../lib/quiz/useAttempts';
+import { IslSlot } from '../../components/IslSlot';
+import { ConceptFlow } from '../../components/lesson/ConceptFlow';
+import { Magnifier } from '../../components/lesson/Magnifier';
+import { StepsView } from '../../components/lesson/StepsView';
+import { WhyThisIsOn } from '../../components/profile/WhyThisIsOn';
 import { useCitation } from '../../stores/citation';
 import { useConnectivity } from '../../stores/network';
 import { PageHeader } from '../../components/PageHeader';
@@ -54,11 +63,16 @@ function SavedState({ bundle }: { bundle: LoadedBundle }) {
 
 function Chapter({ bundle }: { bundle: LoadedBundle }) {
   const { chapter, tutor, quiz, diagrams } = bundle;
-  const mode = useSettings((s) => s.lessonMode);
+  const chosenView = useSettings((s) => s.lessonMode);
   const citation = useCitation((s) => s.open);
   const closeCitation = useCitation((s) => s.close);
   const live = chapter.transcripts.find((t) => t.session.status === 'live');
   const { server } = useConnectivity();
+  const attempts = useAttempts(chapter.id);
+  const supports = useSupports('chapter', masterySummary(quiz.questions, attempts));
+  const view = chosenView ?? supports.lessonView;
+  const terms = supports.on('key-terms') ? keyTermsFrom(quiz.questions) : null;
+  const { hash } = useLocation();
 
   // Leaving the chapter closes any open source view.
   useEffect(
@@ -68,6 +82,18 @@ function Chapter({ bundle }: { bundle: LoadedBundle }) {
     [chapter.id, closeCitation],
   );
 
+  // Deep links from pathway hubs (#lesson, #tutor, #diagrams) land once the chapter has loaded.
+  useEffect(() => {
+    if (!hash) return;
+    const target = document.getElementById(hash.slice(1));
+    target?.scrollIntoView({ block: 'start' });
+    target?.querySelector<HTMLElement>('h2')?.focus();
+  }, [hash]);
+
+  const askTutor = () => {
+    document.querySelector<HTMLInputElement>('[data-tutor-input]')?.focus();
+  };
+
   return (
     <>
       <PageHeader title={chapter.title} eyebrow={chapter.subject}>
@@ -75,28 +101,47 @@ function Chapter({ bundle }: { bundle: LoadedBundle }) {
       </PageHeader>
       {live && server && (
         <Notice title="Your class is live now.">
-          <Link className="button" to={`/student/live/${live.session.id}`}>
+          <Link className="button" to={`/classroom/${live.session.id}`}>
             Join live captions
           </Link>
         </Notice>
       )}
-      <ModeSwitch />
+      <ModeSwitch value={view} />
       <div className={citation ? 'columns columns--split' : 'columns'}>
         <div>
           {citation && <SourcePane chapter={chapter} citation={citation} />}
           {/* Hidden, not unmounted, so read-aloud position and searches survive the source view. */}
-          <div hidden={citation !== null}>
-            {mode === 'listen' ? (
-              <ListenView chapter={chapter} />
-            ) : (
-              <CaptionsView chapter={chapter} />
+          <div hidden={citation !== null} id="lesson">
+            {supports.on('vision-adapt') && (
+              <Magnifier chunks={chapter.chunks} containerId="lesson" />
+            )}
+            {view === 'listen' && (
+              <ListenView chapter={chapter} readAloudOn={supports.on('read-aloud')} />
+            )}
+            {view === 'captions' && <CaptionsView chapter={chapter} />}
+            {view === 'concept' && <ConceptFlow chunks={chapter.chunks} terms={terms} />}
+            {view === 'steps' && (
+              <StepsView
+                chunks={chapter.chunks}
+                checkpoints={supports.on('checkpoints')}
+                terms={terms}
+                onAskTutor={askTutor}
+              />
             )}
           </div>
+          <WhyThisIsOn supports={supports.inContext} />
         </div>
         <aside aria-label="Tutor, progress, diagrams and files">
-          <TutorPanel chapter={chapter} pack={tutor} />
+          {supports.on('isl-slot') && <IslSlot />}
+          {supports.on('diagram-voice') && <DiagramsPanel chapterId={chapter.id} set={diagrams} />}
+          <TutorPanel
+            chapter={chapter}
+            pack={tutor}
+            defaultMode={supports.on('simpler-answers') ? 'simpler' : 'standard'}
+            voice={supports.on('voice-question')}
+          />
           <ProgressPanel chapterId={chapter.id} quiz={quiz} />
-          <DiagramsPanel chapterId={chapter.id} set={diagrams} />
+          {!supports.on('diagram-voice') && <DiagramsPanel chapterId={chapter.id} set={diagrams} />}
           <Files chapter={chapter} offline={!server} />
         </aside>
       </div>

@@ -30,7 +30,7 @@ const synth = {
 };
 
 async function openChapter() {
-  const router = createMemoryRouter(routes, { initialEntries: ['/student/chapter/1'] });
+  const router = createMemoryRouter(routes, { initialEntries: ['/learn/1'] });
   render(<RouterProvider router={router} />);
   await screen.findByRole('heading', { level: 1, name: 'Electric circuits' });
 }
@@ -98,7 +98,7 @@ describe('chapter lesson modes', () => {
     await user.type(screen.getByRole('searchbox', { name: 'Search transcripts' }), 'ohm');
     expect(screen.getByText('1 of 2 lines match.')).toBeInTheDocument();
     expect(screen.getByText('Ohm', { selector: 'mark' })).toBeInTheDocument();
-    expect(localStorage.getItem('saha.settings')).toContain('"lessonMode":"captions"');
+    expect(localStorage.getItem('saha.profile')).toContain('"lessonMode":"captions"');
     await expectNoAxeViolations();
   });
 });

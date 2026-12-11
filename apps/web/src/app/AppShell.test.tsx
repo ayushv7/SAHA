@@ -55,7 +55,7 @@ describe('app shell', () => {
       'fetch',
       vi.fn(() => Promise.reject(new TypeError('Failed to fetch'))),
     );
-    renderAt('/student');
+    renderAt('/learn');
     expect(await screen.findByText('No chapters saved on this device.')).toBeInTheDocument();
   });
 
@@ -67,31 +67,31 @@ describe('app shell', () => {
   it('moves focus to the new page heading after navigation', async () => {
     const router = renderAt('/');
     await screen.findByText('Demo mode');
-    await router.navigate('/settings');
-    const heading = await screen.findByRole('heading', { level: 1, name: 'Settings' });
+    await router.navigate('/profile');
+    const heading = await screen.findByRole('heading', { level: 1, name: 'Profile' });
     await waitFor(() => {
       expect(heading).toHaveFocus();
     });
   });
 
   it('applies and persists display settings', async () => {
-    renderAt('/settings');
+    renderAt('/profile');
     const main = screen.getByRole('main');
     const textSize = within(main).getByRole('group', { name: 'Text size' });
     await userEvent.click(within(textSize).getByRole('radio', { name: 'Extra large' }));
     await userEvent.click(within(main).getByRole('radio', { name: 'High' }));
     expect(document.documentElement.dataset.textSize).toBe('x-large');
     expect(document.documentElement.dataset.contrast).toBe('high');
-    expect(localStorage.getItem('saha.settings')).toContain('"textSize":"x-large"');
+    expect(localStorage.getItem('saha.profile')).toContain('"textSize":"x-large"');
   });
 
   it('turns on the dyslexia-friendly reading profile', async () => {
-    renderAt('/settings');
+    renderAt('/profile');
     const main = screen.getByRole('main');
     const profile = within(main).getByRole('group', { name: 'Reading profile' });
     await userEvent.click(within(profile).getByRole('checkbox', { name: 'Dyslexia-friendly' }));
     expect(document.documentElement.dataset.dyslexia).toBe('true');
-    expect(localStorage.getItem('saha.settings')).toContain('"dyslexia":true');
+    expect(localStorage.getItem('saha.profile')).toContain('"dyslexia":true');
   });
 
   it('opens settings in a dialog from any page and returns focus on close', async () => {
@@ -117,19 +117,23 @@ describe('accessibility (axe) on every route', () => {
   });
 
   const pages: [string, string][] = [
-    ['/', 'Every student in the room can follow the lesson'],
+    ['/', 'Learn your way, in class and after'],
+    ['/about', 'Every student in the room can follow the lesson'],
+    ['/classroom', 'Join your class'],
+    ['/learn', 'Self-Learning'],
+    ['/pathways', 'Pathways'],
+    ['/pathways/reading', 'Reading'],
+    ['/profile', 'Profile'],
     ['/teacher', 'Your chapters'],
     ['/teacher/upload', 'Upload a chapter'],
     ['/teacher/session', 'Start a class session'],
-    ['/student', 'Your lessons'],
-    ['/student/chapter/1', 'Electric circuits'],
-    ['/student/chapter/1/quiz', 'Practice quiz'],
+    ['/learn/1', 'Electric circuits'],
+    ['/learn/1/quiz', 'Practice quiz'],
     [
-      '/student/chapter/1/diagram/parallel-circuit',
+      '/learn/1/diagram/parallel-circuit',
       'Circuit with a switch, a bulb and two resistors in parallel',
     ],
-    ['/student/live/3', 'Electric circuits'],
-    ['/settings', 'Settings'],
+    ['/classroom/3', 'Electric circuits'],
     ['/nowhere', 'Page not found'],
   ];
 

@@ -7,7 +7,7 @@ export function DiagramsPanel({ chapterId, set }: { chapterId: number; set: Diag
   const id = useId();
   if (set.diagrams.length === 0) return null;
   return (
-    <section className="section" aria-labelledby={`${id}-title`}>
+    <section className="section" id="diagrams" aria-labelledby={`${id}-title`}>
       <h2 id={`${id}-title`}>Diagrams</h2>
       <p>Explore each diagram by keyboard and sound with DiagramVoice. Works offline.</p>
       <ul className="record-list">
@@ -19,7 +19,7 @@ export function DiagramsPanel({ chapterId, set }: { chapterId: number; set: Diag
             </span>
             <Link
               className="button button--secondary button--compact"
-              to={`/student/chapter/${chapterId}/diagram/${d.id}`}
+              to={`/learn/${chapterId}/diagram/${d.id}`}
             >
               Explore<span className="visually-hidden"> {d.title}</span>
             </Link>

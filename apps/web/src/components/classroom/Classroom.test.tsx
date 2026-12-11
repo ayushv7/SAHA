@@ -1,9 +1,10 @@
-import { act, render, screen, within } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { routes } from '../../app/router';
 import { expectNoAxeViolations } from '../../test/axe';
 import { fakeFetch } from '../../test/fixtures';
+import { FakeSocket } from '../../test/fakeSocket';
 
 const liveSession = {
   id: 3,
@@ -14,26 +15,6 @@ const liveSession = {
   started_at: '2026-12-11T05:00:00+00:00',
   ended_at: null,
 };
-
-class FakeSocket {
-  static last: FakeSocket | null = null;
-  url: string;
-  onopen: (() => void) | null = null;
-  onmessage: ((event: { data: string }) => void) | null = null;
-  onclose: (() => void) | null = null;
-  constructor(url: string) {
-    this.url = url;
-    FakeSocket.last = this;
-  }
-  close() {
-    return undefined;
-  }
-  push(message: unknown) {
-    act(() => {
-      this.onmessage?.({ data: JSON.stringify(message) });
-    });
-  }
-}
 
 describe('Classroom screen', () => {
   beforeEach(() => {
@@ -56,7 +37,7 @@ describe('Classroom screen', () => {
       name: /^QR code that opens http:\/\/192\.168\.1\.20/,
     });
     expect(qr.querySelector('path')?.getAttribute('d')?.length).toBeGreaterThan(500);
-    expect(screen.getByText(/\/student\/live\/3$/)).toBeInTheDocument();
+    expect(screen.getByText(/\/classroom\/3$/)).toBeInTheDocument();
 
     const socket = FakeSocket.last;
     if (!socket) throw new Error('no socket');

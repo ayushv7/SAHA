@@ -1,11 +1,13 @@
 import { useId, useMemo, useRef, useState, type SubmitEvent } from 'react';
-import type { ChapterDetail, TutorPack, TutorResult } from '@saha/shared';
+import type { AnswerMode, ChapterDetail, TutorPack, TutorResult } from '@saha/shared';
 import { CachedAnswersTutor } from '../../lib/tutor/cachedAnswers';
 import { useAnnouncer } from '../../stores/announcer';
 import { useSettings } from '../../stores/settings';
 import { longLabel } from './citationLabel';
 import { ExchangeView, NO_ANSWER } from './ExchangeView';
 import { useTutorSession } from './useTutorSession';
+import { VoiceQuestion } from './VoiceQuestion';
+import { reducedMotion } from '../../lib/motion';
 
 /** Reading pace for typed-out pre-written answers (two words per step). */
 const TYPING_DELAY_MS = 70;
@@ -22,11 +24,23 @@ function announcement(result: TutorResult): string {
 
 function useTypingDelay(): number {
   const typeOut = useSettings((s) => s.typeOutAnswers);
-  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const reduce = reducedMotion();
   return typeOut && !reduce ? TYPING_DELAY_MS : 0;
 }
 
-function Tutor({ chapter, pack }: { chapter: ChapterDetail; pack: TutorPack }) {
+interface TutorOptions {
+  /** Answer style new questions start in (ALO: "Simpler" for the Reading pathway). */
+  defaultMode: AnswerMode;
+  /** Offer "Ask by voice" (ALO: Non-visual pathway, online only). */
+  voice: boolean;
+}
+
+function Tutor({
+  chapter,
+  pack,
+  defaultMode,
+  voice,
+}: { chapter: ChapterDetail; pack: TutorPack } & TutorOptions) {
   const id = useId();
   const announce = useAnnouncer((s) => s.announce);
   const input = useRef<HTMLInputElement>(null);
@@ -58,7 +72,7 @@ function Tutor({ chapter, pack }: { chapter: ChapterDetail; pack: TutorPack }) {
     }
     setError(null);
     setQuestion('');
-    session.ask(trimmed);
+    session.ask(trimmed, defaultMode);
   };
 
   const onSubmit = (event: SubmitEvent<HTMLFormElement>) => {
@@ -70,12 +84,20 @@ function Tutor({ chapter, pack }: { chapter: ChapterDetail; pack: TutorPack }) {
 
   return (
     <>
+      {voice && (
+        <VoiceQuestion
+          onText={(text) => {
+            ask(text);
+          }}
+        />
+      )}
       <form className="form tutor__form" onSubmit={onSubmit} noValidate>
         <div className="field">
           <label htmlFor={`${id}-q`}>Your question</label>
           <input
             ref={input}
             id={`${id}-q`}
+            data-tutor-input
             type="text"
             autoComplete="off"
             value={question}
@@ -144,17 +166,22 @@ function Tutor({ chapter, pack }: { chapter: ChapterDetail; pack: TutorPack }) {
 }
 
 /** Ask questions about the chapter; answers are grounded in its text and cite their sources. */
-export function TutorPanel({ chapter, pack }: { chapter: ChapterDetail; pack: TutorPack }) {
+export function TutorPanel({
+  chapter,
+  pack,
+  defaultMode = 'standard',
+  voice = false,
+}: { chapter: ChapterDetail; pack: TutorPack } & Partial<TutorOptions>) {
   const id = useId();
   return (
-    <section className="section tutor" aria-labelledby={`${id}-title`}>
+    <section className="section tutor" id="tutor" aria-labelledby={`${id}-title`}>
       <h2 id={`${id}-title`}>Ask about this chapter</h2>
       <p className="tutor__label">
         <span className="badge badge--simulated">Simulated</span> Answers are pre-written for this
         sample chapter and matched to your question. Retrieval and sources are real: SAHA searches
         the chapter text and points to the exact sentence.
       </p>
-      <Tutor chapter={chapter} pack={pack} />
+      <Tutor chapter={chapter} pack={pack} defaultMode={defaultMode} voice={voice} />
     </section>
   );
 }
