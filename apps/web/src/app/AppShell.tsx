@@ -11,6 +11,7 @@ import { MotionProvider } from '../lib/motion/MotionProvider';
 import { useConnectivityMonitor } from '../lib/offline/useConnectivityMonitor';
 import { usePointerNarration } from '../lib/speech/usePointerNarration';
 import { DemoModeBadge } from '../components/DemoModeBadge';
+import { ReadOnHoverButton } from '../components/ReadOnHoverButton';
 import { ErrorBoundary } from '../components/ErrorBoundary';
 import { LiveAnnouncer } from '../components/LiveAnnouncer';
 import { NetworkSwitch } from '../components/network/NetworkSwitch';
@@ -161,6 +162,7 @@ export function AppShell() {
             <Link className="wordmark topbar__brand" to="/">
               SAHA
             </Link>
+            <ReadOnHoverButton />
             <Tools health={health.state} />
           </header>
           <OfflineBanner />

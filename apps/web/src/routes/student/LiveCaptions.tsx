@@ -4,6 +4,7 @@ import type { SessionSummary } from '@saha/shared';
 import { SpeechBadge, speechOriginOf } from '@saha/ui/SpeechBadge';
 import type { ShellContext } from '../../app/shell-context';
 import { useSupports } from '../../lib/alo/useSupports';
+import { useSettings } from '../../stores/settings';
 import { api } from '../../lib/api';
 import { formatBytes } from '../../lib/format';
 import { keyTermsFrom } from '../../lib/keyTerms';
@@ -58,6 +59,8 @@ function Live({ session, bundle }: { session: SessionSummary; bundle: LoadedBund
       : undefined;
   const captions = useCaptions(session.id);
   const supports = useSupports('classroom');
+  const overrides = useSettings((s) => s.overrides);
+  const update = useSettings((s) => s.update);
   const [announce, setAnnounce] = useState(true);
   const config: CaptionConfig = {
     large: supports.on('large-captions'),
@@ -97,6 +100,16 @@ function Live({ session, bundle }: { session: SessionSummary; bundle: LoadedBund
               </p>
             </Notice>
           )}
+          <button
+            type="button"
+            className="button button--secondary"
+            aria-pressed={supports.on('sign-view')}
+            onClick={() => {
+              update({ overrides: { ...overrides, 'sign-view': !supports.on('sign-view') } });
+            }}
+          >
+            {supports.on('sign-view') ? 'Hide' : 'Show'} sign view (experimental, ISL)
+          </button>
           <WhyThisIsOn supports={supports.inContext} />
         </div>
         <aside aria-label="Class materials">

@@ -1,6 +1,6 @@
-"""Optional cloud model: xAI Grok through its OpenAI-compatible API (Spec2 §0.6).
+"""Optional cloud model: Groq through its OpenAI-compatible API (Spec2 §0.6).
 
-Off by default. A feature uses Grok only when the school turned that feature on in the teacher
+Off by default. A feature uses Groq only when the school turned that feature on in the teacher
 console AND the request asks for it; a failure is shown, never replaced by the local model (and the
 local model never falls back to the cloud). The API key is stored encrypted and never returned.
 """
@@ -27,11 +27,12 @@ from saha_server.schemas import TranscriptLine
 
 CloudFeature = Literal["translation", "notes"]
 CLOUD_FEATURES: tuple[CloudFeature, ...] = ("translation", "notes")
-CLOUD_LABEL = "Cloud · online (Grok)"
+CLOUD_LABEL = "Cloud · online (Groq)"
 _KEY = "cloud.xai_key"
 _MODEL = "cloud.model"
 _LOG = "cloud.enable_log"
 _RETRIES = 2
+_REASON_MAX = 200
 
 
 class CloudUnavailableError(RuntimeError):
@@ -109,6 +110,17 @@ class CloudSettings:
         return GrokClient(self.settings, cfg.api_key, cfg.model)
 
 
+def _reason(data: dict[str, Any]) -> str:
+    """Groq's own explanation (e.g. "Incorrect API key provided"), so the teacher can act on it."""
+    error = data.get("error")
+    if isinstance(error, dict):
+        error = error.get("message")
+    if not isinstance(error, str) or not error.strip():
+        return "."
+    text = " ".join(error.split())
+    return f": {text[:_REASON_MAX]}{'…' if len(text) > _REASON_MAX else ''}"
+
+
 class GrokClient:
     def __init__(self, settings: Settings, api_key: str, model: str) -> None:
         self.base_url = settings.xai_base_url
@@ -130,7 +142,9 @@ class GrokClient:
             if 200 <= code < 300:
                 return data
             if code in {400, 401, 403, 404}:
-                raise CloudUnavailableError(f"The cloud model refused the request ({code}).")
+                raise CloudUnavailableError(
+                    f"The cloud model refused the request ({code}){_reason(data)}"
+                )
             last = f"The cloud model is unavailable ({code or 'no connection'})."
             await asyncio.sleep(0.5 * 2**attempt)
         raise CloudUnavailableError(last)
@@ -174,7 +188,7 @@ _JSON = re.compile(r"\{.*\}", re.DOTALL)
 
 
 class GrokTranslator:
-    """TranslationProvider backed by Grok. Same prompt and checks as the local translator."""
+    """TranslationProvider backed by Groq. Same prompt and checks as the local translator."""
 
     name = CLOUD_LABEL
 
@@ -200,7 +214,7 @@ class GrokTranslator:
 
 
 class GrokNotes:
-    """NotesProvider backed by Grok; notes go through the same grounding validator."""
+    """NotesProvider backed by Groq; notes go through the same grounding validator."""
 
     name = CLOUD_LABEL
 

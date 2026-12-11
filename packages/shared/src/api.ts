@@ -615,3 +615,20 @@ export interface CloudStatus {
   label: string;
   log: { feature: string; enabled: boolean; by: string; at: number }[];
 }
+
+/** A PDF page as it looks, with regions that are read aloud on hover. Coordinates are 0–1. */
+export interface PageRegion {
+  kind: 'sentence' | 'diagram';
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  text: string;
+}
+
+export interface PageLayout {
+  number: number;
+  width: number;
+  height: number;
+  regions: PageRegion[];
+}

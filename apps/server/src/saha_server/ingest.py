@@ -16,6 +16,7 @@ from fastapi import HTTPException, UploadFile, status
 from saha_server.chunking import TextChunk, chunk_notes, chunk_pages
 from saha_server.config import Settings
 from saha_server.limiters import BACKGROUND, BoundedSlotLimiter
+from saha_server.pages import analyze_figures
 from saha_server.pdf import UnreadablePdfError
 from saha_server.providers.translation import (
     TranslationProvider,
@@ -144,6 +145,10 @@ def process_and_save_chapter(
     chapter_id = repo.create_chapter(
         subject, title, pdf_sha256, new_files, chunks, ulr=ulr, owner_hash=owner_hash
     )
+    if pdf_bytes is not None:
+        if on_progress is not None:
+            on_progress(0, 0, "diagrams", 0)
+        analyze_figures(settings, repo, pdf_bytes, pdf_sha256, ulr)
     detail = repo.chapter_detail(chapter_id)
     if detail is None:
         raise ValueError("Chapter not found after save.")
@@ -181,6 +186,7 @@ _STAGE_VERBS = {
     "ocr": "Running local OCR",
     "structuring": "Structuring lesson",
     "translating": "Translating to English with the local model",
+    "diagrams": "Analysing diagrams",
 }
 
 

@@ -88,10 +88,10 @@ class Settings(BaseSettings):
     translation: Literal["off", "ollama"] = "off"
     # Experimental machine sign view (Spec2 §0.4). ISL by default: SAHA targets Indian schools.
     sign_language: Literal["isl", "asl"] = "isl"
-    # Optional cloud model (xAI Grok), configured by the school in the teacher console; off by
+    # Optional cloud model (Groq), configured by the school in the teacher console; off by
     # default and never a silent fallback. The key may also come from XAI_API_KEY.
     xai_api_key: SecretStr | None = None
-    xai_base_url: str = "https://api.x.ai/v1"
+    xai_base_url: str = "https://api.groq.com/openai/v1"
     xai_timeout_seconds: float = Field(default=60.0, gt=0.0, le=300.0)
     # Encrypts stored API keys; generated into data/secret.key (mode 0600) when unset.
     saha_secret_key: SecretStr | None = None
@@ -112,6 +112,8 @@ class Settings(BaseSettings):
 
     # Universal Lesson Representation (ULR) and local Tesseract OCR settings.
     ocr_enabled: bool = True
+    # Analyse every uploaded page that has a figure (local OCR), so diagrams can be explained.
+    auto_analyze_diagrams: bool = True
     ocr_language: str = "eng"
     ocr_dpi: int = Field(default=200, ge=100, le=400)
     ocr_min_chars: int = Field(default=40, ge=10, le=500)

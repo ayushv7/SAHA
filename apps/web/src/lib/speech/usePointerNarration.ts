@@ -53,15 +53,25 @@ export function usePointerNarration(engine: SpeechEngine = getSpeechEngine()): v
     let lastTap = -Infinity;
     let lastPointer = '';
     let activating = false;
+    // Only our own speech is cut off when the pointer moves; read-aloud and the audio quiz go on.
+    let ours = false;
     const say = (text: string) => {
-      engine.speak(text, { rate, voiceURI, onEnd: () => undefined, onError: () => undefined });
+      ours = true;
+      const done = () => {
+        ours = false;
+      };
+      engine.speak(text, { rate, voiceURI, onEnd: done, onError: done });
+    };
+    const stopOurs = () => {
+      if (ours) engine.cancel();
+      ours = false;
     };
 
     const consider = (start: Element | null) => {
       const target = narrationTarget(start);
       if (target === last) return;
       clearTimeout(timer);
-      engine.cancel();
+      stopOurs();
       last = target;
       lastMore = null;
       if (!target) return;
@@ -146,7 +156,7 @@ export function usePointerNarration(engine: SpeechEngine = getSpeechEngine()): v
     return () => {
       clearTimeout(timer);
       clearTimeout(trailing);
-      engine.cancel();
+      stopOurs();
       root.style.touchAction = '';
       document.removeEventListener('pointerover', onMove);
       document.removeEventListener('pointermove', onMove);

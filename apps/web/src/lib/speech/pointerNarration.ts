@@ -26,7 +26,7 @@ const MEANINGFUL = [
   'h4',
   'h5',
   'h6',
-  'img[alt]',
+  'img[alt]:not([alt=""])',
   'td',
   'th',
   'li',

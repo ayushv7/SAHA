@@ -1184,3 +1184,40 @@ mark.spoken {
   font-weight: 700;
   margin: 0;
 }
+
+/* Pages as printed, with invisible hover regions for reading aloud. */
+.page-view {
+  display: grid;
+  gap: var(--space-5);
+}
+.page-view__sheet {
+  position: relative;
+  max-width: 56rem;
+  border: 1px solid var(--rule);
+  background: var(--sheet);
+}
+.page-view__sheet img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.page-view__regions {
+  position: absolute;
+  inset: 0;
+}
+.page-view__region {
+  position: absolute;
+  border-radius: 2px;
+}
+.page-view__region--sentence:hover {
+  background: var(--teal-wash);
+  mix-blend-mode: multiply;
+}
+.page-view__region--diagram {
+  outline: 2px dashed var(--teal);
+  outline-offset: 2px;
+}
+.page-view__region--diagram:hover {
+  background: var(--teal-wash);
+  mix-blend-mode: multiply;
+}

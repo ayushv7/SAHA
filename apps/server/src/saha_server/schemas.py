@@ -421,7 +421,15 @@ class UploadJobStatus(BaseModel):
     job_id: str
     status: Literal["queued", "processing", "done", "error"]
     stage: Literal[
-        "queued", "reading", "ocr", "structuring", "translating", "saving", "done", "error"
+        "queued",
+        "reading",
+        "ocr",
+        "structuring",
+        "translating",
+        "diagrams",
+        "saving",
+        "done",
+        "error",
     ]
     current_page: int = 0
     total_pages: int = 0
@@ -589,3 +597,23 @@ class VoiceAskResponse(BaseModel):
     tools: list[VoiceToolUse]
     actions: list[VoiceAction] = []
     questions: list[QuizQuestion] = []
+
+
+# ---- The document as it looks: page images with hover regions ----
+
+
+class PageRegion(BaseModel):
+    kind: Literal["sentence", "diagram"]
+    # Fractions of the page width and height (0-1), so the client scales them with the image.
+    x0: float
+    y0: float
+    x1: float
+    y1: float
+    text: str
+
+
+class PageLayout(BaseModel):
+    number: int
+    width: float
+    height: float
+    regions: list[PageRegion]

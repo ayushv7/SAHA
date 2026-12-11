@@ -5,6 +5,7 @@ import type {
   DiagramSet,
   Chunk,
   HealthResponse,
+  PageLayout,
   RecordingOptions,
   SavedNotes,
   SignGlossResponse,
@@ -144,6 +145,8 @@ export const api = {
       '/api/sign/gloss',
       jsonInit('POST', language ? { text, language } : { text }, signal),
     ),
+  pages: (chapterId: number, signal?: AbortSignal) =>
+    request<PageLayout[]>(`/api/chapters/${chapterId}/pages`, signal ? { signal } : {}),
   deleteDocument: (id: number) =>
     request<{ deleted: number }>(`/api/student/documents/${id}`, { method: 'DELETE' }),
 };

@@ -194,3 +194,14 @@ def test_cloud_notes_and_translation_are_opt_in_labelled_and_never_fall_back(
         failed = teacher.post(f"/api/teacher/sessions/{session['id']}/notes?cloud=true")
         assert failed.status_code == 502
         assert "cloud model is unavailable" in failed.json()["detail"]
+
+
+def test_refusals_carry_xais_own_reason() -> None:
+    from saha_server.providers.cloud import _reason
+
+    assert _reason({"error": "Incorrect API key provided: gs***ZA."}) == (
+        ": Incorrect API key provided: gs***ZA."
+    )
+    assert _reason({"error": {"message": "Model not found"}}) == ": Model not found"
+    assert _reason({}) == "."
+    assert _reason({"error": "x" * 500}).endswith("…")

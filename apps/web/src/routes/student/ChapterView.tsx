@@ -119,6 +119,12 @@ function Chapter({ bundle, onReload }: { bundle: LoadedBundle; onReload: () => v
     <>
       <PageHeader title={chapter.title} eyebrow={chapter.subject}>
         <SavedState bundle={bundle} />
+        {server && chapter.files.some((f) => f.kind === 'pdf') && (
+          <p>
+            <Link to={`/learn/${chapter.id}/pages`}>See the pages as printed</Link>, with sentences
+            and diagrams read aloud on hover.
+          </p>
+        )}
       </PageHeader>
       {live && server && (
         <Notice title="Your class is live now.">
