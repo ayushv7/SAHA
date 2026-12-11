@@ -1,5 +1,9 @@
 import type { ChapterDetail, HealthResponse, SessionSummary } from '@saha/shared';
 import { samplePack } from './sampleChapter';
+import quizFile from '../../../../fixtures/quiz/electric-circuits.json';
+import type { Quiz, QuizAttempt } from '@saha/shared';
+
+export const sampleQuiz: Quiz = { questions: quizFile.questions };
 
 export const health: HealthResponse = {
   status: 'ok',
@@ -60,12 +64,17 @@ export function fakeFetch(routes: Record<string, unknown> = {}) {
     '/api/chapters': [chapter],
     '/api/chapters/1': chapter,
     '/api/chapters/1/tutor': samplePack,
+    '/api/chapters/1/quiz': sampleQuiz,
     '/api/sessions?status=live': [],
     '/api/sessions/3': endedSession,
     ...routes,
   };
-  return (input: RequestInfo | URL): Promise<Response> => {
+  return (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    if (url === '/api/quiz-attempts' && typeof init?.body === 'string') {
+      const attempts = JSON.parse(init.body) as QuizAttempt[];
+      return Promise.resolve(json({ accepted: attempts.map((a) => a.id), rejected: [] }));
+    }
     return Promise.resolve(url in table ? json(table[url]) : json({ detail: 'Not found' }, 404));
   };
 }

@@ -22,6 +22,7 @@ from saha_server.chunking import TextChunk, chunk_notes, chunk_pages
 from saha_server.config import Settings
 from saha_server.pdf import UnreadablePdfError, extract_pages
 from saha_server.providers.tutor import CachedAnswers
+from saha_server.quiz import QuizBank
 from saha_server.repository import NewFile, Repository, SessionAlreadyLiveError
 from saha_server.schemas import (
     ChapterDetail,
@@ -29,9 +30,13 @@ from saha_server.schemas import (
     ChunkSource,
     HealthResponse,
     ProviderStatus,
+    Quiz,
+    QuizAttempt,
+    RejectedAttempt,
     SessionStatus,
     SessionSummary,
     StartSessionRequest,
+    SyncResult,
     TutorPack,
 )
 from saha_server.sessions import SessionHub
@@ -188,6 +193,45 @@ def tutor_pack(request: Request, chapter_id: int) -> TutorPack:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Chapter not found.")
     tutor = _tutor(request)
     return TutorPack(provider=tutor.status, answers=tutor.answers_for(pdf_sha256))
+
+
+def _quizzes(request: Request) -> QuizBank:
+    quizzes: QuizBank = request.app.state.quizzes
+    return quizzes
+
+
+@router.get("/api/chapters/{chapter_id}/quiz")
+def chapter_quiz(request: Request, chapter_id: int) -> Quiz:
+    exists, pdf_sha256 = _repo(request).pdf_fingerprint(chapter_id)
+    if not exists:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Chapter not found.")
+    return Quiz(questions=_quizzes(request).questions_for(pdf_sha256))
+
+
+@router.post("/api/quiz-attempts")
+def sync_attempts(request: Request, attempts: list[QuizAttempt]) -> SyncResult:
+    """Accepts attempts queued on devices. Safe to retry: ids already stored are accepted again.
+
+    Correctness is re-marked here from the quiz itself rather than trusted from the device.
+    """
+    repo = _repo(request)
+    accepted: list[QuizAttempt] = []
+    rejected: list[RejectedAttempt] = []
+    questions: dict[int, dict[str, int]] = {}
+    for attempt in attempts:
+        if attempt.chapter_id not in questions:
+            exists, pdf_sha256 = repo.pdf_fingerprint(attempt.chapter_id)
+            bank = _quizzes(request).questions_for(pdf_sha256) if exists else []
+            questions[attempt.chapter_id] = {q.id: q.answer_index for q in bank}
+        answer_index = questions[attempt.chapter_id].get(attempt.question_id)
+        if answer_index is None:
+            rejected.append(RejectedAttempt(id=attempt.id, reason="Unknown chapter or question."))
+            continue
+        accepted.append(
+            attempt.model_copy(update={"correct": attempt.chosen_index == answer_index})
+        )
+    repo.save_attempts(accepted)
+    return SyncResult(accepted=[a.id for a in accepted], rejected=rejected)
 
 
 @router.get("/files/{file_id}")

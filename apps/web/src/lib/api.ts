@@ -1,9 +1,13 @@
+import { useNetwork } from '../stores/network';
 import type {
   ChapterDetail,
   ChapterSummary,
   HealthResponse,
+  Quiz,
+  QuizAttempt,
   SessionStatus,
   SessionSummary,
+  SyncResult,
   TutorPack,
 } from '@saha/shared';
 
@@ -14,6 +18,11 @@ export class ApiRequestError extends Error {
     super(message);
     this.name = 'ApiRequestError';
     this.status = status;
+  }
+
+  /** True when the server could not be reached at all (or the demo switch says offline). */
+  get offline(): boolean {
+    return this.status === 0;
   }
 }
 
@@ -27,6 +36,13 @@ function describeDetail(body: unknown, fallback: string): string {
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const network = useNetwork.getState();
+  if (network.demo === 'offline') {
+    throw new ApiRequestError(
+      'You are offline (demo network switch). This needs the school server.',
+      0,
+    );
+  }
   const headers = new Headers(init.headers);
   headers.set('Accept', 'application/json');
   let response: Response;
@@ -34,11 +50,13 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     response = await fetch(path, { ...init, headers });
   } catch (cause) {
     if (cause instanceof DOMException && cause.name === 'AbortError') throw cause;
+    network.setServerReachable(false);
     throw new ApiRequestError(
       'Cannot reach the school server. Check the network and try again.',
       0,
     );
   }
+  network.setServerReachable(true);
   const body: unknown = await response.json().catch(() => null);
   if (!response.ok) {
     throw new ApiRequestError(
@@ -65,6 +83,10 @@ export const api = {
     request<ChapterDetail>(`/api/chapters/${id}`, signal ? { signal } : {}),
   tutorPack: (chapterId: number, signal?: AbortSignal) =>
     request<TutorPack>(`/api/chapters/${chapterId}/tutor`, signal ? { signal } : {}),
+  quiz: (chapterId: number, signal?: AbortSignal) =>
+    request<Quiz>(`/api/chapters/${chapterId}/quiz`, signal ? { signal } : {}),
+  syncAttempts: (attempts: QuizAttempt[]) =>
+    request<SyncResult>('/api/quiz-attempts', jsonInit('POST', attempts)),
   uploadChapter: (form: FormData) =>
     request<ChapterDetail>('/api/chapters', { method: 'POST', body: form }),
   sessions: (status: SessionStatus, signal?: AbortSignal) =>

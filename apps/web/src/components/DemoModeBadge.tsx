@@ -9,10 +9,8 @@ const KIND_LABEL: Record<HealthResponse['providers'][number]['kind'], string> = 
 
 /** Shown whenever any capability runs on a simulated provider (SPEC honesty rules). */
 export function DemoModeBadge({ health }: { health: AsyncState<HealthResponse> }) {
-  if (health.status === 'loading') return null;
-  if (health.status === 'error') {
-    return <span className="badge badge--muted">School server not reachable</span>;
-  }
+  // Unreachable is shown by the network indicator; this badge only reports simulated providers.
+  if (health.status !== 'success') return null;
   const simulated = health.data.providers.filter((p) => p.simulated);
   if (simulated.length === 0) return null;
   return (

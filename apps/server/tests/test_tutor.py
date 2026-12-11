@@ -64,4 +64,4 @@ def test_migration_upgrades_a_version_one_database(tmp_path: Path) -> None:
     with TestClient(create_app(settings)) as client:
         assert client.get("/api/chapters/1/tutor").json()["answers"] == []
     with sqlite3.connect(settings.database_path) as conn:
-        assert conn.execute("PRAGMA user_version").fetchone() == (2,)
+        assert conn.execute("PRAGMA user_version").fetchone() == (3,)

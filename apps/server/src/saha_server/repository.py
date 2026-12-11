@@ -13,6 +13,7 @@ from saha_server.schemas import (
     ChapterSummary,
     Chunk,
     ChunkSource,
+    QuizAttempt,
     SessionStatus,
     SessionSummary,
     Transcript,
@@ -140,6 +141,27 @@ class Repository:
                 "SELECT pdf_sha256 FROM chapters WHERE id = ?", (chapter_id,)
             ).fetchone()
         return (row is not None, row["pdf_sha256"] if row else None)
+
+    def save_attempts(self, attempts: list[QuizAttempt]) -> None:
+        """Stores attempts; ones already stored (same id) are left as they were."""
+        with self.db.connect() as conn:
+            conn.executemany(
+                "INSERT OR IGNORE INTO quiz_attempts"
+                " (id, chapter_id, question_id, chosen_index, correct, answered_at, received_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                [
+                    (
+                        a.id,
+                        a.chapter_id,
+                        a.question_id,
+                        a.chosen_index,
+                        int(a.correct),
+                        a.answered_at,
+                        now_iso(),
+                    )
+                    for a in attempts
+                ],
+            )
 
     def stored_file(self, file_id: int) -> StoredFile | None:
         with self.db.connect() as conn:

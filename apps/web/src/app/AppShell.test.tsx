@@ -44,10 +44,19 @@ describe('app shell', () => {
       'fetch',
       vi.fn(() => Promise.reject(new TypeError('Failed to fetch'))),
     );
-    renderAt('/student');
+    renderAt('/teacher');
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('Cannot reach the school server');
     expect(within(alert).getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  });
+
+  it('falls back to chapters saved on this device when the server is down', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.reject(new TypeError('Failed to fetch'))),
+    );
+    renderAt('/student');
+    expect(await screen.findByText('No chapters saved on this device.')).toBeInTheDocument();
   });
 
   it('renders a not-found page for unknown addresses', () => {
@@ -102,6 +111,7 @@ describe('accessibility (axe) on every route', () => {
     ['/teacher/session', 'Start a class session'],
     ['/student', 'Your lessons'],
     ['/student/chapter/1', 'Electric circuits'],
+    ['/student/chapter/1/quiz', 'Practice quiz'],
     ['/student/live/3', 'Electric circuits'],
     ['/settings', 'Settings'],
     ['/nowhere', 'Page not found'],

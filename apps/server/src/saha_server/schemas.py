@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 ProviderKind = Literal["speech", "tutor", "diagram"]
 ChapterFileKind = Literal["pdf", "notes"]
@@ -95,3 +95,39 @@ class CachedAnswer(BaseModel):
 class TutorPack(BaseModel):
     provider: ProviderStatus
     answers: list[CachedAnswer]
+
+
+class QuizQuestion(BaseModel):
+    id: str
+    topic: str
+    page: int
+    prompt: str
+    options: list[str]
+    answer_index: int
+    explanation: str
+
+
+class Quiz(BaseModel):
+    """Questions for a chapter; empty when there is no quiz for it."""
+
+    questions: list[QuizQuestion]
+
+
+class QuizAttempt(BaseModel):
+    # Client-generated UUID, so a retried upload is stored once.
+    id: str = Field(min_length=8, max_length=64)
+    chapter_id: int
+    question_id: str
+    chosen_index: int = Field(ge=0)
+    correct: bool
+    answered_at: str
+
+
+class RejectedAttempt(BaseModel):
+    id: str
+    reason: str
+
+
+class SyncResult(BaseModel):
+    accepted: list[str]
+    rejected: list[RejectedAttempt]

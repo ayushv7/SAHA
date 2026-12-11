@@ -2,6 +2,7 @@ import { useId } from 'react';
 import { Link } from 'react-router';
 import type { ChapterSummary, SessionSummary } from '@saha/shared';
 import { api } from '../../lib/api';
+import { listChapters } from '../../lib/offline/chapters';
 import { useAsync } from '../../lib/useAsync';
 import { usePolling } from '../../lib/usePolling';
 import { ChapterList } from '../../components/ChapterList';
@@ -11,16 +12,16 @@ import { Empty, ErrorState, Loading } from '../../components/Status';
 interface Data {
   chapters: ChapterSummary[];
   live: SessionSummary[];
+  offline: boolean;
 }
 
 export function StudentHome() {
   const id = useId();
   const { state, reload, refresh } = useAsync<Data>(async (signal) => {
-    const [chapters, live] = await Promise.all([
-      api.chapters(signal),
-      api.sessions('live', signal),
-    ]);
-    return { chapters, live };
+    const list = await listChapters(signal);
+    // Live classes need the school server; offline there are none to join.
+    const live = list.from === 'network' ? await api.sessions('live', signal) : [];
+    return { chapters: list.chapters, live, offline: list.from === 'device' };
   }, 'student-home');
   usePolling(refresh, 5000);
 
@@ -35,7 +36,9 @@ export function StudentHome() {
         <>
           <section className="section" aria-labelledby={`${id}-live`}>
             <h2 id={`${id}-live`}>Live classes</h2>
-            {state.data.live.length === 0 ? (
+            {state.data.offline ? (
+              <p>Live classes need the school server. They will show here when it is reachable.</p>
+            ) : state.data.live.length === 0 ? (
               <p>No class is live right now. This list updates by itself.</p>
             ) : (
               <ul className="record-list">
@@ -54,10 +57,20 @@ export function StudentHome() {
             )}
           </section>
           <section aria-labelledby={`${id}-chapters`}>
-            <h2 id={`${id}-chapters`}>Chapters</h2>
+            <h2 id={`${id}-chapters`}>
+              {state.data.offline ? 'Chapters saved on this device' : 'Chapters'}
+            </h2>
             {state.data.chapters.length === 0 ? (
-              <Empty title="No chapters yet.">
-                <p>Your teacher has not uploaded any chapters.</p>
+              <Empty
+                title={
+                  state.data.offline ? 'No chapters saved on this device.' : 'No chapters yet.'
+                }
+              >
+                <p>
+                  {state.data.offline
+                    ? 'Chapters you open while connected are saved here for offline use.'
+                    : 'Your teacher has not uploaded any chapters.'}
+                </p>
               </Empty>
             ) : (
               <ChapterList

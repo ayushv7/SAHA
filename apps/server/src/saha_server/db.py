@@ -54,6 +54,19 @@ MIGRATIONS: list[str] = [
     SCHEMA,
     # v2: fingerprint of the uploaded PDF, used to find pre-written tutor answers.
     "ALTER TABLE chapters ADD COLUMN pdf_sha256 TEXT",
+    # v3: quiz attempts synced from devices; the id is generated on the device.
+    """
+    CREATE TABLE quiz_attempts (
+        id TEXT PRIMARY KEY,
+        chapter_id INTEGER NOT NULL REFERENCES chapters(id) ON DELETE CASCADE,
+        question_id TEXT NOT NULL,
+        chosen_index INTEGER NOT NULL,
+        correct INTEGER NOT NULL,
+        answered_at TEXT NOT NULL,
+        received_at TEXT NOT NULL
+    );
+    CREATE INDEX quiz_attempts_chapter ON quiz_attempts(chapter_id);
+    """,
 ]
 
 

@@ -1,11 +1,8 @@
 import { useId, useMemo, useRef, useState, type SubmitEvent } from 'react';
 import type { ChapterDetail, TutorPack, TutorResult } from '@saha/shared';
-import { api } from '../../lib/api';
-import { useAsync } from '../../lib/useAsync';
 import { CachedAnswersTutor } from '../../lib/tutor/cachedAnswers';
 import { useAnnouncer } from '../../stores/announcer';
 import { useSettings } from '../../stores/settings';
-import { ErrorState, Loading } from '../Status';
 import { longLabel } from './citationLabel';
 import { ExchangeView, NO_ANSWER } from './ExchangeView';
 import { useTutorSession } from './useTutorSession';
@@ -147,12 +144,8 @@ function Tutor({ chapter, pack }: { chapter: ChapterDetail; pack: TutorPack }) {
 }
 
 /** Ask questions about the chapter; answers are grounded in its text and cite their sources. */
-export function TutorPanel({ chapter }: { chapter: ChapterDetail }) {
+export function TutorPanel({ chapter, pack }: { chapter: ChapterDetail; pack: TutorPack }) {
   const id = useId();
-  const { state, reload } = useAsync(
-    (signal) => api.tutorPack(chapter.id, signal),
-    `tutor-${chapter.id}`,
-  );
   return (
     <section className="section tutor" aria-labelledby={`${id}-title`}>
       <h2 id={`${id}-title`}>Ask about this chapter</h2>
@@ -161,11 +154,7 @@ export function TutorPanel({ chapter }: { chapter: ChapterDetail }) {
         sample chapter and matched to your question. Retrieval and sources are real: SAHA searches
         the chapter text and points to the exact sentence.
       </p>
-      {state.status === 'loading' && <Loading label="Loading the tutor…" />}
-      {state.status === 'error' && (
-        <ErrorState title="The tutor is not available." error={state.error} onRetry={reload} />
-      )}
-      {state.status === 'success' && <Tutor chapter={chapter} pack={state.data} />}
+      <Tutor chapter={chapter} pack={pack} />
     </section>
   );
 }

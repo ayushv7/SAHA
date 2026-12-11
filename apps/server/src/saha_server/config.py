@@ -29,6 +29,7 @@ class Settings(BaseSettings):
 
     tutor: Literal["cached"] = "cached"
     tutor_dir: str = "tutor"
+    quiz_dir: str = "quiz"
 
     max_upload_bytes: int = 20 * 1024 * 1024
 

@@ -7,6 +7,11 @@ import { DemoModeBadge } from '../components/DemoModeBadge';
 import { ErrorBoundary } from '../components/ErrorBoundary';
 import { LiveAnnouncer } from '../components/LiveAnnouncer';
 import { SettingsDialog } from '../components/SettingsDialog';
+import { NetworkSwitch } from '../components/network/NetworkSwitch';
+import { OfflineBanner } from '../components/network/OfflineBanner';
+import { SyncCounter } from '../components/network/SyncCounter';
+import { useConnectivityMonitor } from '../lib/offline/useConnectivityMonitor';
+import { useConnectivity } from '../stores/network';
 import type { ShellContext } from './shell-context';
 
 const NAV = [
@@ -43,8 +48,15 @@ function useFocusOnNavigate() {
 export function AppShell() {
   const { pathname } = useLocation();
   const health = useAsync((signal) => api.health(signal), 'health');
+  const { server } = useConnectivity();
+  const refreshHealth = health.refresh;
   useApplySettings();
   useFocusOnNavigate();
+  useConnectivityMonitor();
+  // Re-read the providers when the server comes back (the first load may have been offline).
+  useEffect(() => {
+    if (server) refreshHealth();
+  }, [server, refreshHealth]);
   const context: ShellContext = { health: health.state };
 
   return (
@@ -69,11 +81,14 @@ export function AppShell() {
             </ul>
           </nav>
           <div className="site-header__tools">
+            <SyncCounter />
+            <NetworkSwitch />
             <DemoModeBadge health={health.state} />
             <SettingsDialog />
           </div>
         </div>
       </header>
+      <OfflineBanner />
       <main id="main" tabIndex={-1} className="wrap">
         <ErrorBoundary key={pathname}>
           <Outlet context={context} />

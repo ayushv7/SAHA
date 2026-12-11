@@ -24,6 +24,14 @@ export default defineConfig({
         navigateFallback: '/index.html',
         navigateFallbackDenylist: [/^\/api\//, /^\/ws\//, /^\/files\//],
         globPatterns: ['**/*.{js,css,html,svg,woff2}'],
+        // Chapter data lives in IndexedDB (see lib/offline); files keep a copy once downloaded.
+        runtimeCaching: [
+          {
+            urlPattern: ({ url }) => url.pathname.startsWith('/files/'),
+            handler: 'CacheFirst',
+            options: { cacheName: 'saha-files', expiration: { maxEntries: 50 } },
+          },
+        ],
       },
     }),
   ],

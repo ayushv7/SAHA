@@ -13,6 +13,7 @@ from saha_server.config import Settings
 from saha_server.db import Database
 from saha_server.providers.speech import SpeechProvider, create_speech_provider
 from saha_server.providers.tutor import create_tutor_provider
+from saha_server.quiz import QuizBank
 from saha_server.repository import Repository
 from saha_server.sessions import SessionHub
 
@@ -43,6 +44,7 @@ def create_app(
     app.state.hub = hub
     app.state.speech_factory = make_speech
     app.state.tutor = create_tutor_provider(settings)
+    app.state.quizzes = QuizBank.from_dir(settings.fixtures_dir / settings.quiz_dir)
     app.include_router(router)
     if settings.web_dist is not None:
         _serve_web(app, settings.web_dist)

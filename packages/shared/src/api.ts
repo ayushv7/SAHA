@@ -98,3 +98,34 @@ export interface TutorPack {
   /** Empty when the server has no pre-written answers for this chapter. */
   answers: CachedAnswer[];
 }
+
+export interface QuizQuestion {
+  id: string;
+  topic: string;
+  /** PDF page the explanation restates. */
+  page: number;
+  prompt: string;
+  options: string[];
+  answer_index: number;
+  explanation: string;
+}
+
+export interface Quiz {
+  /** Empty when there is no quiz for the chapter. */
+  questions: QuizQuestion[];
+}
+
+export interface QuizAttempt {
+  /** Generated on the device, so retried uploads are stored once. */
+  id: string;
+  chapter_id: number;
+  question_id: string;
+  chosen_index: number;
+  correct: boolean;
+  answered_at: string;
+}
+
+export interface SyncResult {
+  accepted: string[];
+  rejected: { id: string; reason: string }[];
+}

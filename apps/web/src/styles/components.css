@@ -222,6 +222,7 @@ fieldset {
   border-left: 4px solid var(--rule);
   background: var(--surface);
   padding: var(--space-4) var(--space-5);
+  margin-bottom: var(--space-5);
   max-width: var(--measure);
 }
 .status > :last-child {
@@ -732,4 +733,261 @@ mark.spoken {
 :root[data-contrast='high'] mark.spoken {
   background: #000;
   color: #fff;
+}
+
+/* ---------- Network switch, sync counter, offline banner ---------- */
+.network {
+  position: relative;
+}
+.network summary {
+  list-style: none;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 44px;
+  padding: 0 var(--space-3);
+  border: var(--border);
+  border-radius: var(--radius);
+  font-size: var(--step--1);
+  font-weight: 700;
+}
+.network summary::-webkit-details-marker {
+  display: none;
+}
+.network__dot {
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 50%;
+  border: 2px solid var(--ink);
+}
+.network__dot--online {
+  background: var(--teal);
+  border-color: var(--teal);
+}
+.network__dot--lan {
+  background: var(--teal);
+  border-color: var(--teal);
+  box-shadow: inset 0 0 0 2px var(--paper);
+}
+.network__dot--offline {
+  background: transparent;
+  border-color: var(--orange);
+}
+.network__panel {
+  position: absolute;
+  right: 0;
+  top: calc(100% + var(--space-2));
+  z-index: 20;
+  width: min(22rem, 90vw);
+  padding: var(--space-4);
+  background: var(--surface-raised);
+  border: var(--border);
+  border-top: 4px solid var(--orange);
+}
+.network__panel legend {
+  font-weight: 700;
+}
+.network__option {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: var(--space-3);
+  align-items: baseline;
+  padding-block: var(--space-2);
+  cursor: pointer;
+}
+.network__option input {
+  width: 1.25rem;
+  height: 1.25rem;
+  accent-color: var(--teal);
+}
+.network__hint {
+  grid-column: 2;
+  color: var(--slate);
+  font-size: var(--step--1);
+}
+
+.sync {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--step--1);
+  color: var(--orange);
+  font-weight: 700;
+}
+.sync--active {
+  color: var(--teal-ink);
+}
+.sync__count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.8em;
+  height: 1.8em;
+  padding: 0 0.3em;
+  border-radius: 999px;
+  background: var(--orange-wash);
+  border: 2px solid currentColor;
+  animation: sync-pop calc(var(--duration) * 2) ease-out;
+}
+.sync--active .sync__count {
+  background: var(--teal-wash);
+}
+@keyframes sync-pop {
+  0% {
+    transform: scale(1.35);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.network-banner {
+  border-bottom: var(--border);
+  padding-block: var(--space-2);
+  font-size: var(--step--1);
+}
+.network-banner p {
+  margin: 0;
+  max-width: none;
+}
+.network-banner--offline {
+  background: var(--orange-wash);
+  border-left: 0;
+}
+.network-banner--lan {
+  background: var(--teal-wash);
+}
+
+.saved {
+  font-size: var(--step--1);
+  color: var(--slate);
+}
+.saved--device {
+  color: var(--orange);
+  font-weight: 700;
+}
+
+/* ---------- Quiz and mastery ---------- */
+.quiz {
+  max-width: 44rem;
+}
+.quiz__progress {
+  color: var(--slate);
+  font-size: var(--step--1);
+  margin-bottom: var(--space-1);
+}
+.quiz__bar {
+  height: 4px;
+  background: var(--surface);
+  margin-bottom: var(--space-5);
+}
+.quiz__bar span {
+  display: block;
+  height: 100%;
+  background: var(--teal);
+  transition: width calc(var(--duration) * 2) ease-out;
+}
+.quiz__options {
+  display: grid;
+  gap: var(--space-2);
+}
+.quiz__option {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 48px;
+  padding: var(--space-2) var(--space-4);
+  border: 2px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+  cursor: pointer;
+}
+.quiz__option:has(input:checked) {
+  border-color: var(--teal);
+}
+.quiz__option:has(input:focus-visible) {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+.quiz__option input {
+  width: 1.25rem;
+  height: 1.25rem;
+  accent-color: var(--teal);
+}
+.quiz__option.quiz__option--right {
+  border-color: var(--teal);
+  background: var(--teal-wash);
+}
+.quiz__option--right::after {
+  content: 'Correct answer';
+  margin-left: auto;
+  font-size: var(--step--1);
+  font-weight: 700;
+  color: var(--teal-ink);
+}
+.quiz__option.quiz__option--wrong {
+  border-color: var(--orange);
+  background: var(--orange-wash);
+}
+.quiz__option--wrong::after {
+  content: 'Your answer';
+  margin-left: auto;
+  font-size: var(--step--1);
+  font-weight: 700;
+  color: var(--orange);
+}
+.quiz__actions {
+  margin-top: var(--space-4);
+}
+.quiz .status {
+  margin-top: var(--space-4);
+}
+
+.rings {
+  list-style: none;
+  padding: 0;
+  margin: var(--space-4) 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  max-width: none;
+}
+.ring {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-1);
+  width: 6.5rem;
+  text-align: center;
+  font-size: var(--step--1);
+}
+.ring svg {
+  width: 3.25rem;
+  height: 3.25rem;
+}
+.ring__track {
+  fill: none;
+  stroke: var(--surface);
+  stroke-width: 6;
+}
+.ring__fill {
+  fill: none;
+  stroke: var(--teal);
+  stroke-width: 6;
+  stroke-linecap: round;
+  transition: stroke-dashoffset calc(var(--duration) * 5) ease-out;
+}
+.ring__text {
+  font-family: var(--font-body);
+  font-size: 11px;
+  font-weight: 700;
+  fill: var(--ink);
+}
+:root[data-contrast='high'] .ring__track {
+  stroke: #000;
+  stroke-width: 2;
+}
+.revise {
+  border-left: 4px solid var(--orange);
+  padding-left: var(--space-4);
 }

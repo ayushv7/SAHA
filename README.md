@@ -62,6 +62,21 @@ One container serves the app and the API on port 8000. Data persists in the `sah
    reports word positions). Ask something off-topic and the tutor says the chapter does not
    cover it instead of guessing.
 
+6. Open **Take the quiz** and answer a few questions (each answer cites the exact sentence). Now
+   cut the network: either pull the plug / airplane mode, or use the **demo network switch** in
+   the header (Online / School LAN only / Offline). Reload the chapter and the quiz: both load
+   from this device. Answer more questions and watch "**2 answers waiting to sync**". Switch back
+   online and the counter drains one by one as each answer reaches the school server. The
+   chapter's **Your progress** shows topic rings and **Revise next**.
+
+### The demo network switch
+
+It simulates network conditions _inside SAHA_ (labelled "Demo network switch"): Offline stops
+all server calls, School LAN only marks internet features unavailable. Real conditions are
+detected too and the app uses whichever is worse, so a real airplane-mode test behaves the same.
+Offline reloads need the production build (`npm run build`, or `docker compose up`), because the
+service worker is not active in the Vite dev server.
+
 ### How the simulated tutor stays honest
 
 Answers in `fixtures/tutor/` are pre-written for the sample PDF and only load for a chapter whose

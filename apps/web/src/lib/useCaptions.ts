@@ -1,4 +1,5 @@
 import { useEffect, useReducer } from 'react';
+import { useConnectivity } from '../stores/network';
 import {
   captionReducer,
   captionSocketUrl,
@@ -11,8 +12,14 @@ import {
 /** Subscribes to a session's live captions and reconnects until the session ends. */
 export function useCaptions(sessionId: number): CaptionState {
   const [state, dispatch] = useReducer(captionReducer, initialCaptionState);
+  const { server } = useConnectivity();
 
   useEffect(() => {
+    // Without the school server there is nothing to connect to; reconnect when it returns.
+    if (!server) {
+      dispatch({ type: 'disconnected' });
+      return;
+    }
     let socket: WebSocket | null = null;
     let timer: number | undefined;
     let attempt = 0;
@@ -46,7 +53,7 @@ export function useCaptions(sessionId: number): CaptionState {
       window.clearTimeout(timer);
       socket?.close();
     };
-  }, [sessionId]);
+  }, [sessionId, server]);
 
   return state;
 }
