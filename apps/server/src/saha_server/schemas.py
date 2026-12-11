@@ -75,12 +75,21 @@ class StartSessionRequest(BaseModel):
     chapter_id: int
 
 
+class AnswerModes(BaseModel):
+    """Other versions of an answer. None where the chapter has no grounded version."""
+
+    simpler: str | None = None
+    example: str | None = None
+    steps: list[str] | None = None
+
+
 class CachedAnswer(BaseModel):
     id: str
     question: str
     variants: list[str]
     answer: str
     pages: list[int]
+    modes: AnswerModes = AnswerModes()
 
 
 class TutorPack(BaseModel):

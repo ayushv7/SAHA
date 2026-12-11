@@ -1,17 +1,35 @@
 import { useId } from 'react';
-import type { Chunk } from '@saha/shared';
+import type { Chunk, Citation } from '@saha/shared';
 import { Empty } from '../Status';
 import { chapterSections, chunkAnchor } from './chapterSections';
+
+export const CITED_SPAN_ID = 'cited-span';
 
 interface ChapterTextProps {
   chunks: Chunk[];
   /** Chunk currently being read aloud. */
   readingId?: number | null;
+  /** Exact span to highlight (the source view). Its passages get a `source-` id prefix. */
+  cited?: Citation | null;
 }
 
-export function ChapterText({ chunks, readingId = null }: ChapterTextProps) {
+function ChunkBody({ chunk, cited }: { chunk: Chunk; cited: Citation | null }) {
+  if (!cited || cited.chunkId !== chunk.id) return <>{chunk.text}</>;
+  return (
+    <>
+      {chunk.text.slice(0, cited.start)}
+      <mark id={CITED_SPAN_ID} className="cited-span" tabIndex={-1}>
+        {chunk.text.slice(cited.start, cited.end)}
+      </mark>
+      {chunk.text.slice(cited.end)}
+    </>
+  );
+}
+
+export function ChapterText({ chunks, readingId = null, cited = null }: ChapterTextProps) {
   const id = useId();
   const sections = chapterSections(chunks);
+  const anchor = (chunk: Chunk) => (cited ? `source-${chunkAnchor(chunk)}` : chunkAnchor(chunk));
   return (
     <section className="section" aria-labelledby={`${id}-text`}>
       <h2 id={`${id}-text`}>Chapter text</h2>
@@ -26,11 +44,12 @@ export function ChapterText({ chunks, readingId = null }: ChapterTextProps) {
             {section.chunks.map((chunk) => (
               <p
                 key={chunk.id}
-                id={chunkAnchor(chunk)}
+                id={anchor(chunk)}
                 className="chunk"
                 data-reading={chunk.id === readingId}
+                data-cited={cited?.chunkId === chunk.id}
               >
-                {chunk.text}
+                <ChunkBody chunk={chunk} cited={cited} />
               </p>
             ))}
           </section>

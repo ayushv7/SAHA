@@ -85,6 +85,12 @@ export interface CachedAnswer {
   answer: string;
   /** PDF pages the answer is drawn from. */
   pages: number[];
+  /** Other versions; null where the chapter has no grounded version. */
+  modes: {
+    simpler?: string | null;
+    example?: string | null;
+    steps?: string[] | null;
+  };
 }
 
 export interface TutorPack {

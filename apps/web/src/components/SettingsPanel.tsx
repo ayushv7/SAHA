@@ -97,6 +97,31 @@ function useVoices(): VoiceOption[] {
   return voices;
 }
 
+function TypeOutSetting() {
+  const typeOutAnswers = useSettings((s) => s.typeOutAnswers);
+  const update = useSettings((s) => s.update);
+  return (
+    <fieldset className="field">
+      <legend>Tutor answers</legend>
+      <div className="choice-list">
+        <label>
+          <input
+            type="checkbox"
+            checked={typeOutAnswers}
+            onChange={(e) => {
+              update({ typeOutAnswers: e.target.checked });
+            }}
+          />
+          Type answers out at reading pace
+        </label>
+      </div>
+      <p className="field__hint">
+        Answers always appear at once if your device asks for reduced motion.
+      </p>
+    </fieldset>
+  );
+}
+
 function ReadAloudSettings() {
   const id = useId();
   const engine = getSpeechEngine();
@@ -198,6 +223,7 @@ export function SettingsPanel({ headingLevel = 2 }: { headingLevel?: 2 | 3 }) {
       <section aria-labelledby={`${id}-lessons`} className="form">
         <Heading id={`${id}-lessons`}>Lessons</Heading>
         <RadioGroup choice={lessonMode} />
+        <TypeOutSetting />
         <ReadAloudSettings />
       </section>
       <div>

@@ -1,126 +1,39 @@
 import { useId, useMemo, useRef, useState, type SubmitEvent } from 'react';
-import type { ChapterDetail, TutorPack, TutorResult, TutorSource } from '@saha/shared';
-import { api, errorMessage } from '../../lib/api';
+import type { ChapterDetail, TutorPack, TutorResult } from '@saha/shared';
+import { api } from '../../lib/api';
 import { useAsync } from '../../lib/useAsync';
 import { CachedAnswersTutor } from '../../lib/tutor/cachedAnswers';
-import { getSpeechEngine } from '../../lib/speech/useReadAloud';
 import { useAnnouncer } from '../../stores/announcer';
 import { useSettings } from '../../stores/settings';
 import { ErrorState, Loading } from '../Status';
-import { chunkAnchor } from '../lesson/chapterSections';
+import { longLabel } from './citationLabel';
+import { ExchangeView, NO_ANSWER } from './ExchangeView';
+import { useTutorSession } from './useTutorSession';
 
-type Outcome =
-  | { status: 'pending' }
-  | { status: 'done'; result: TutorResult }
-  | { status: 'failed'; error: unknown };
-
-interface Exchange {
-  id: number;
-  question: string;
-  outcome: Outcome;
-}
-
-const NO_ANSWER: Record<Extract<TutorResult, { kind: 'no-answer' }>['reason'], string> = {
-  'off-topic': 'This chapter does not cover that. Try asking about something in the chapter text.',
-  uncovered: 'I do not have an answer for that. These parts of the chapter look related:',
-};
-
-function sourceLabel(source: TutorSource): string {
-  if (source.source === 'transcript') return 'Class transcript';
-  if (source.source === 'notes') return 'Teacher notes';
-  return `Page ${source.page ?? '?'}`;
-}
-
-function excerpt(text: string, words = 18): string {
-  const parts = text.split(/\s+/);
-  return parts.length <= words ? text : `${parts.slice(0, words).join(' ')}…`;
-}
-
-function Sources({ sources, heading }: { sources: TutorSource[]; heading: string }) {
-  const id = useId();
-  if (sources.length === 0) return null;
-  return (
-    <div className="sources">
-      <p className="sources__heading" id={id}>
-        {heading}
-      </p>
-      <ol aria-labelledby={id}>
-        {sources.map((s) => (
-          <li key={s.chunkId}>
-            {s.source === 'transcript' ? (
-              <strong>{sourceLabel(s)}</strong>
-            ) : (
-              <a href={`#${chunkAnchor({ id: s.chunkId })}`}>{sourceLabel(s)}</a>
-            )}
-            : “{excerpt(s.text)}”
-          </li>
-        ))}
-      </ol>
-    </div>
-  );
-}
-
-function ExchangeView({ exchange }: { exchange: Exchange }) {
-  const readAloud = useSettings((s) => s.readAloud);
-  const rate = useSettings((s) => s.speechRate);
-  const voiceURI = useSettings((s) => s.voiceURI);
-  const { question, outcome } = exchange;
-  return (
-    <li className="exchange">
-      <p className="exchange__question">
-        <span className="visually-hidden">You asked: </span>
-        {question}
-      </p>
-      {outcome.status === 'pending' && <p className="status--loading">Searching the chapter…</p>}
-      {outcome.status === 'failed' && (
-        <p className="field__error">The tutor could not answer: {errorMessage(outcome.error)}</p>
-      )}
-      {outcome.status === 'done' && outcome.result.kind === 'answer' && (
-        <>
-          <p className="exchange__answer">{outcome.result.answer}</p>
-          {readAloud && getSpeechEngine().supported && (
-            <button
-              type="button"
-              className="button button--secondary button--compact"
-              onClick={() => {
-                if (outcome.result.kind !== 'answer') return;
-                getSpeechEngine().speak(outcome.result.answer, {
-                  rate,
-                  voiceURI,
-                  onEnd: () => undefined,
-                  onError: () => undefined,
-                });
-              }}
-            >
-              Read answer aloud
-            </button>
-          )}
-          <Sources sources={outcome.result.sources} heading="Sources" />
-        </>
-      )}
-      {outcome.status === 'done' && outcome.result.kind === 'no-answer' && (
-        <>
-          <p className="exchange__answer">{NO_ANSWER[outcome.result.reason]}</p>
-          <Sources sources={outcome.result.sources} heading="Related passages" />
-        </>
-      )}
-    </li>
-  );
-}
+/** Reading pace for typed-out pre-written answers (two words per step). */
+const TYPING_DELAY_MS = 70;
 
 function announcement(result: TutorResult): string {
-  return result.kind === 'answer'
-    ? `Answer: ${result.answer} ${result.sources.length} sources listed.`
-    : NO_ANSWER[result.reason];
+  if (result.kind === 'no-answer') return NO_ANSWER[result.reason];
+  const text = result.sentences.map((s) => s.text).join(' ');
+  const cited = new Set(
+    result.sentences.flatMap((s) => (s.citation ? [longLabel(s.citation)] : [])),
+  );
+  const sources = cited.size ? ` Sources: ${[...cited].join(', ')}.` : '';
+  return `Answer, pre-written and available offline: ${text}${sources}`;
+}
+
+function useTypingDelay(): number {
+  const typeOut = useSettings((s) => s.typeOutAnswers);
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  return typeOut && !reduce ? TYPING_DELAY_MS : 0;
 }
 
 function Tutor({ chapter, pack }: { chapter: ChapterDetail; pack: TutorPack }) {
   const id = useId();
   const announce = useAnnouncer((s) => s.announce);
   const input = useRef<HTMLInputElement>(null);
-  const nextId = useRef(1);
   const [question, setQuestion] = useState('');
-  const [exchanges, setExchanges] = useState<Exchange[]>([]);
   const [error, setError] = useState<string | null>(null);
   const chunkKey = chapter.chunks.map((c) => c.id).join(',');
   const tutor = useMemo(
@@ -129,39 +42,31 @@ function Tutor({ chapter, pack }: { chapter: ChapterDetail; pack: TutorPack }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [chunkKey, pack],
   );
-  const pending = exchanges.some((e) => e.outcome.status === 'pending');
+  const session = useTutorSession(tutor, {
+    typingDelayMs: useTypingDelay(),
+    onDone: (result) => {
+      announce(announcement(result));
+    },
+    onStopped: () => {
+      announce('Stopped.');
+    },
+  });
 
-  const ask = async (text: string) => {
+  const ask = (text: string) => {
     const trimmed = text.trim();
     if (!trimmed) {
       setError('Type a question first.');
       input.current?.focus();
       return;
     }
-    if (pending) return;
     setError(null);
-    const exchangeId = nextId.current++;
-    const update = (outcome: Outcome) => {
-      setExchanges((all) => all.map((e) => (e.id === exchangeId ? { ...e, outcome } : e)));
-    };
-    setExchanges((all) => [
-      { id: exchangeId, question: trimmed, outcome: { status: 'pending' } },
-      ...all,
-    ]);
     setQuestion('');
-    try {
-      const result = await tutor.ask(trimmed);
-      update({ status: 'done', result });
-      announce(announcement(result));
-    } catch (failure) {
-      update({ status: 'failed', error: failure });
-      announce('The tutor could not answer.');
-    }
+    session.ask(trimmed);
   };
 
   const onSubmit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
-    void ask(question);
+    ask(question);
   };
 
   const examples = pack.answers.slice(0, 4).map((a) => a.question);
@@ -190,7 +95,7 @@ function Tutor({ chapter, pack }: { chapter: ChapterDetail; pack: TutorPack }) {
           )}
         </div>
         <div>
-          <button className="button" type="submit" aria-disabled={pending}>
+          <button className="button" type="submit">
             Ask
           </button>
         </div>
@@ -205,7 +110,7 @@ function Tutor({ chapter, pack }: { chapter: ChapterDetail; pack: TutorPack }) {
                   type="button"
                   className="link-button"
                   onClick={() => {
-                    void ask(example);
+                    ask(example);
                   }}
                 >
                   {example}
@@ -220,10 +125,20 @@ function Tutor({ chapter, pack }: { chapter: ChapterDetail; pack: TutorPack }) {
           related passages.
         </p>
       )}
-      {exchanges.length > 0 && (
+      {session.exchanges.length > 0 && (
         <ol className="exchanges" aria-label="Questions and answers, newest first">
-          {exchanges.map((e) => (
-            <ExchangeView key={e.id} exchange={e} />
+          {session.exchanges.map((e) => (
+            <ExchangeView
+              key={e.id}
+              exchange={e}
+              origin={tutor.origin}
+              onStop={() => {
+                session.stop(e.id);
+              }}
+              onMode={(mode) => {
+                session.changeMode(e.id, e.question, mode);
+              }}
+            />
           ))}
         </ol>
       )}
@@ -243,7 +158,8 @@ export function TutorPanel({ chapter }: { chapter: ChapterDetail }) {
       <h2 id={`${id}-title`}>Ask about this chapter</h2>
       <p className="tutor__label">
         <span className="badge badge--simulated">Simulated</span> Answers are pre-written for this
-        sample chapter and matched to your question. Sources come from searching the chapter text.
+        sample chapter and matched to your question. Retrieval and sources are real: SAHA searches
+        the chapter text and points to the exact sentence.
       </p>
       {state.status === 'loading' && <Loading label="Loading the tutor…" />}
       {state.status === 'error' && (

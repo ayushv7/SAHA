@@ -9,10 +9,12 @@ export interface Hit {
 
 /** BM25 keyword search over a chapter's chunks (PDF, notes and class transcripts). */
 export class ChunkIndex {
+  readonly size: number;
   private readonly search: MiniSearch<Chunk>;
   private readonly byId: Map<number, Chunk>;
 
   constructor(chunks: Chunk[]) {
+    this.size = chunks.length;
     this.byId = new Map(chunks.map((c) => [c.id, c]));
     this.search = new MiniSearch<Chunk>({
       fields: ['text'],

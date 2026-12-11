@@ -1,16 +1,24 @@
 import type {
+  AnswerMode,
+  AnswerSentence,
+  AskOptions,
   CachedAnswer,
   Chunk,
   ProviderStatus,
+  RetrievalTrace,
+  TutorEvent,
   TutorProvider,
   TutorResult,
-  TutorSource,
 } from '@saha/shared';
-import { ChunkIndex } from './retrieval';
+import { ChunkIndex, type Hit } from './retrieval';
+import { citeSentence, sentenceSpans } from './sentences';
+import { streamPieces, wait } from './stream';
 import { terms } from './terms';
 
 /** Minimum Dice overlap between question terms for a pre-written answer to count as a match. */
 export const MATCH_THRESHOLD = 0.5;
+/** Passages retrieved per question; shown as "Searched N → k used". */
+export const PASSAGES_USED = 3;
 
 function dice(a: Set<string>, b: Set<string>): number {
   if (a.size === 0 || b.size === 0) return 0;
@@ -37,20 +45,54 @@ export function matchCachedAnswer(question: string, answers: CachedAnswer[]): Ma
   return best && best.score >= MATCH_THRESHOLD ? best : null;
 }
 
-const toSource = ({ id, source, page, text }: Chunk): TutorSource => ({
-  chunkId: id,
-  source,
-  page,
-  text,
-});
+export function availableModes(answer: CachedAnswer): AnswerMode[] {
+  const { simpler, example, steps } = answer.modes;
+  return [
+    'standard',
+    ...(simpler ? (['simpler'] as const) : []),
+    ...(example ? (['example'] as const) : []),
+    ...(steps?.length ? (['steps'] as const) : []),
+  ];
+}
+
+/** The text of `answer` in `mode`, as sentences; null if that mode was not written. */
+export function answerSentences(answer: CachedAnswer, mode: AnswerMode): string[] | null {
+  const split = (text: string) => sentenceSpans(text).map((s) => s.text);
+  switch (mode) {
+    case 'standard':
+      return split(answer.answer);
+    case 'simpler':
+      return answer.modes.simpler ? split(answer.modes.simpler) : null;
+    case 'example':
+      return answer.modes.example ? split(answer.modes.example) : null;
+    case 'steps':
+      return answer.modes.steps?.length ? answer.modes.steps : null;
+  }
+}
+
+function trace(searched: number, hits: Hit[], cited: Set<number>): RetrievalTrace {
+  const top = hits[0]?.score ?? 0;
+  return {
+    searched,
+    used: hits.map(({ chunk, score }) => ({
+      chunkId: chunk.id,
+      source: chunk.source,
+      page: chunk.page,
+      text: chunk.text,
+      relevance: top > 0 ? score / top : 0,
+      cited: cited.has(chunk.id),
+    })),
+  };
+}
 
 /**
- * Simulated tutor: pre-written answers for known chapters, matched to the question, with sources
- * found by searching the real chapter text. It never writes new text, so it cannot make things up;
- * anything it has no answer for gets an honest "not in this chapter".
+ * Simulated tutor. It never writes new text: it picks a pre-written answer for this chapter,
+ * checks the passages retrieved for the question support it, cites each sentence to an exact
+ * passage span, and streams the text at reading pace. Anything else gets an honest "no answer".
  */
 export class CachedAnswersTutor implements TutorProvider {
   readonly status: ProviderStatus;
+  readonly origin = 'cached' as const;
   private readonly index: ChunkIndex;
   private readonly chunks: Chunk[];
   private readonly answers: CachedAnswer[];
@@ -62,28 +104,63 @@ export class CachedAnswersTutor implements TutorProvider {
     this.index = new ChunkIndex(chunks);
   }
 
-  ask(question: string): Promise<TutorResult> {
-    return Promise.resolve(this.answer(question));
+  /** Computes the full result without streaming. */
+  answer(question: string, mode: AnswerMode = 'standard'): TutorResult {
+    const hits = this.index.query(question, { limit: PASSAGES_USED });
+    const match = matchCachedAnswer(question, this.answers);
+    const pages = match?.answer.pages ?? [];
+    // Grounding check: at least one retrieved passage must come from the answer's pages.
+    const supported = hits.some((h) => h.chunk.page !== null && pages.includes(h.chunk.page));
+    // A mode this answer was not written in falls back to the standard answer.
+    const resolved: AnswerMode = match && answerSentences(match.answer, mode) ? mode : 'standard';
+    const sentences = match && supported ? answerSentences(match.answer, resolved) : null;
+    if (!match || !supported || !sentences) {
+      return {
+        kind: 'no-answer',
+        reason: hits.length === 0 ? 'off-topic' : 'uncovered',
+        retrieval: trace(this.index.size, hits, new Set()),
+      };
+    }
+
+    // Cite from the cited pages, retrieved passages first so ties go to the best match.
+    const retrievedIds = new Set(hits.map((h) => h.chunk.id));
+    const onPages = this.chunks.filter((c) => c.page !== null && pages.includes(c.page));
+    const candidates = [
+      ...hits.map((h) => h.chunk).filter((c) => onPages.includes(c)),
+      ...onPages.filter((c) => !retrievedIds.has(c.id)),
+    ];
+    const cited: AnswerSentence[] = sentences.map((text) => ({
+      text,
+      citation: citeSentence(text, candidates),
+    }));
+    return {
+      kind: 'answer',
+      origin: this.origin,
+      mode: resolved,
+      format: resolved === 'steps' ? 'steps' : 'paragraph',
+      sentences: cited,
+      availableModes: availableModes(match.answer),
+      retrieval: trace(
+        this.index.size,
+        hits,
+        new Set(cited.flatMap((s) => (s.citation ? [s.citation.chunkId] : []))),
+      ),
+    };
   }
 
-  private answer(question: string): TutorResult {
-    const related = this.index.query(question).map((h) => toSource(h.chunk));
-    const match = matchCachedAnswer(question, this.answers);
-    if (!match) {
-      return related.length === 0
-        ? { kind: 'no-answer', reason: 'off-topic', sources: [] }
-        : { kind: 'no-answer', reason: 'uncovered', sources: related };
+  async *ask(question: string, options: AskOptions = {}): AsyncGenerator<TutorEvent> {
+    const { mode = 'standard', signal, typingDelayMs = 0 } = options;
+    const result = this.answer(question, mode);
+    yield { type: 'retrieval', retrieval: result.retrieval };
+    if (result.kind === 'answer') {
+      const text = result.sentences.map((s) => s.text).join(' ');
+      for (const piece of typingDelayMs > 0 ? streamPieces(text) : [text]) {
+        if (typingDelayMs > 0) await wait(typingDelayMs, signal);
+        if (signal?.aborted) return;
+        yield { type: 'token', text: piece };
+      }
     }
-    const { pages } = match.answer;
-    // Cite the passages on the answer's pages that best match the question; fall back to the
-    // start of each cited page so an answer is never shown without a source.
-    let sources = this.index.query(question, { limit: 2, pages }).map((h) => toSource(h.chunk));
-    if (sources.length === 0) {
-      sources = pages
-        .map((page) => this.chunks.find((c) => c.source === 'pdf' && c.page === page))
-        .filter((c): c is Chunk => c !== undefined)
-        .map(toSource);
-    }
-    return { kind: 'answer', answer: match.answer.answer, sources };
+    if (signal?.aborted) return;
+    yield { type: 'done', result };
   }
 }

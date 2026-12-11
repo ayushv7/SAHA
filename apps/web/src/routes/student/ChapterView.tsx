@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { useEffect, useId } from 'react';
 import { Link } from 'react-router';
 import type { ChapterDetail } from '@saha/shared';
 import { api } from '../../lib/api';
@@ -7,11 +7,13 @@ import { useAsync } from '../../lib/useAsync';
 import { useIdParam } from '../../lib/params';
 import { usePolling } from '../../lib/usePolling';
 import { useSettings } from '../../stores/settings';
+import { useCitation } from '../../stores/citation';
 import { PageHeader } from '../../components/PageHeader';
 import { ErrorState, Loading, Notice } from '../../components/Status';
 import { CaptionsView } from '../../components/lesson/CaptionsView';
 import { ListenView } from '../../components/lesson/ListenView';
 import { ModeSwitch } from '../../components/lesson/ModeSwitch';
+import { SourcePane } from '../../components/tutor/SourcePane';
 import { TutorPanel } from '../../components/tutor/TutorPanel';
 import { NotFound } from '../NotFound';
 
@@ -38,7 +40,17 @@ function Files({ chapter }: { chapter: ChapterDetail }) {
 
 function Chapter({ chapter }: { chapter: ChapterDetail }) {
   const mode = useSettings((s) => s.lessonMode);
+  const citation = useCitation((s) => s.open);
+  const closeCitation = useCitation((s) => s.close);
   const live = chapter.transcripts.find((t) => t.session.status === 'live');
+
+  // Leaving the chapter closes any open source view.
+  useEffect(
+    () => () => {
+      closeCitation({ restoreFocus: false });
+    },
+    [chapter.id, closeCitation],
+  );
 
   return (
     <>
@@ -51,13 +63,17 @@ function Chapter({ chapter }: { chapter: ChapterDetail }) {
         </Notice>
       )}
       <ModeSwitch />
-      <div className="columns">
+      <div className={citation ? 'columns columns--split' : 'columns'}>
         <div>
-          {mode === 'listen' ? (
-            <ListenView chapter={chapter} />
-          ) : (
-            <CaptionsView chapter={chapter} />
-          )}
+          {citation && <SourcePane chapter={chapter} citation={citation} />}
+          {/* Hidden, not unmounted, so read-aloud position and searches survive the source view. */}
+          <div hidden={citation !== null}>
+            {mode === 'listen' ? (
+              <ListenView chapter={chapter} />
+            ) : (
+              <CaptionsView chapter={chapter} />
+            )}
+          </div>
         </div>
         <aside aria-label="Tutor and files">
           <TutorPanel chapter={chapter} />

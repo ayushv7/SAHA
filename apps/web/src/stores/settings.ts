@@ -18,6 +18,8 @@ export interface Settings {
   /** SpeechSynthesisVoice.voiceURI, or null for the browser default. */
   voiceURI: string | null;
   lessonMode: LessonMode;
+  /** Pre-written tutor answers appear word by word at reading pace (off with reduced motion). */
+  typeOutAnswers: boolean;
 }
 
 export type DisplaySettings = Pick<Settings, 'textSize' | 'contrast' | 'spacing' | 'captionSize'>;
@@ -38,6 +40,7 @@ export const defaultSettings: Settings = {
   speechRate: 1,
   voiceURI: null,
   lessonMode: 'listen',
+  typeOutAnswers: true,
 };
 
 export const useSettings = create<SettingsStore>()(

@@ -54,9 +54,13 @@ One container serves the app and the API on port 8000. Data persists in the `sah
 4. On the chapter, switch **Lesson view** between _Listen_ (chapter text first; turn on read aloud
    and use Play/Next) and _Captions and transcripts_ (transcripts first, large, searchable).
    **Settings** in the header sets text size, contrast, spacing, caption size, voice and speed.
-5. In **Ask about this chapter**, ask "Explain Ohm's law": the answer cites page 2 and the link
-   jumps to that passage. Ask something off-topic ("What is the capital of France?") and the tutor
-   says the chapter does not cover it instead of guessing.
+5. In **Ask about this chapter**, ask "Explain Ohm's law". You'll see "Searched N passages → 3 used"
+   with relevance bars, then the answer typed out with a **Cached · offline** badge (press **Stop**
+   to halt it). Click a **p. 2** chip: the chapter opens beside the tutor, scrolled to the exact
+   sentence, highlighted (Escape returns). Switch **Answer style** to Simpler, Example or Step by
+   step. With read aloud on, **Read aloud** highlights each word as it is spoken (where the voice
+   reports word positions). Ask something off-topic and the tutor says the chapter does not
+   cover it instead of guessing.
 
 ### How the simulated tutor stays honest
 
@@ -64,6 +68,20 @@ Answers in `fixtures/tutor/` are pre-written for the sample PDF and only load fo
 PDF has the same SHA-256. Each answer is shown only when the question closely matches (Dice
 overlap of key terms ≥ 0.5). Its sources come from a real BM25 search of the chapter text. Any
 other question gets "not covered" plus related passages. The tutor never generates text.
+
+- **Typed out, not generated.** Cached answers are revealed word by word for readability. Every
+  answer carries a **Cached · offline** badge saying it is pre-written. Typing is off under
+  reduced motion and can be switched off in Settings.
+- **Retrieval gates the answer.** A cached answer is shown only if the BM25 search for _this_
+  question finds a passage on the answer's own pages. "N used" counts those passages.
+- **Exact citations.** Each sentence is matched to the passage sentence it restates. A sentence
+  with no clear match gets no chip rather than a weak one.
+- **Answer styles stay grounded.** Simpler, Example and Step by step are written from the cited
+  pages only. `tests/test_fixtures.py` checks each one's key terms against the page text, and a
+  style the chapter cannot support (for example, an Example for "What is potential difference?")
+  is simply not offered.
+- **Badges for other sources** ("Local model", "Cloud · online") exist in code but are never shown
+  until those providers are built.
 
 ## Checks
 

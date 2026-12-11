@@ -5,6 +5,14 @@ export interface SpeakOptions {
   voiceURI: string | null;
   onEnd: () => void;
   onError: (message: string) => void;
+  /** Called with the [start, end) offsets of each word as it is spoken, where the voice reports it. */
+  onWord?: (start: number, end: number) => void;
+}
+
+/** Length of the word starting at `index`; some browsers omit charLength on boundary events. */
+export function wordEnd(text: string, index: number): number {
+  const match = /^\S+/.exec(text.slice(index));
+  return index + (match ? match[0].length : 0);
 }
 
 export interface VoiceOption {
@@ -52,13 +60,22 @@ export function browserSpeechEngine(win: Window = window): SpeechEngine {
         synth.removeEventListener('voiceschanged', listener);
       };
     },
-    speak: (text, { rate, voiceURI, onEnd, onError }) => {
+    speak: (text, { rate, voiceURI, onEnd, onError, onWord }) => {
       synth.cancel();
       const utterance = new SpeechSynthesisUtterance(text);
       utterance.rate = rate;
       const voice = findVoice(voiceURI);
       if (voice) utterance.voice = voice;
       utterance.onend = onEnd;
+      if (onWord) {
+        utterance.onboundary = (event) => {
+          if (event.name !== 'word') return;
+          const end = event.charLength
+            ? event.charIndex + event.charLength
+            : wordEnd(text, event.charIndex);
+          onWord(event.charIndex, end);
+        };
+      }
       utterance.onerror = (event) => {
         // cancel() during playback reports "interrupted"/"canceled"; that is not a failure.
         if (event.error === 'interrupted' || event.error === 'canceled') return;
