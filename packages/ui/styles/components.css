@@ -1165,3 +1165,18 @@ mark.spoken {
   color: var(--orange);
   font-weight: 700;
 }
+
+/* Experimental sign view: beside captions, never over them. */
+.sign-view__label {
+  border-left: 3px solid var(--orange);
+  padding-left: var(--space-3);
+}
+.sign-view__stage video {
+  width: 100%;
+  max-width: 24rem;
+}
+.sign-view__letter {
+  font-size: calc(var(--step--1) * 4);
+  font-weight: 700;
+  margin: 0;
+}

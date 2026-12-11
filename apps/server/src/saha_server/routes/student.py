@@ -20,13 +20,15 @@ from fastapi import (
     WebSocketDisconnect,
     status,
 )
+from fastapi.responses import FileResponse
 
 from saha_server.ingest import delete_documents, docx_text, read_limited, run_upload_job
 from saha_server.lan import lan_address
-from saha_server.limiters import INTERACTIVE
+from saha_server.limiters import BACKGROUND, INTERACTIVE
 from saha_server.notes import RECORDING_SETTING, write_notes
 from saha_server.observability import probe_readiness
 from saha_server.pdf import UnreadablePdfError
+from saha_server.providers.sign import word_order_response
 from saha_server.providers.speech import (
     AudioBusyError,
     AudioTooLongError,
@@ -58,6 +60,10 @@ from saha_server.schemas import (
     ReadinessResponse,
     RejectedAttempt,
     SavedNotes,
+    SignClip,
+    SignGlossRequest,
+    SignGlossResponse,
+    SignLanguage,
     StudentDocumentOptions,
     SyncResult,
     TranscriptLine,
@@ -448,3 +454,53 @@ async def recording_notes(request: Request, chapter_id: int) -> SavedNotes:
         model=model,
         dropped_points=dropped,
     )
+
+
+# ---------- Experimental sign view (Spec2 §0.4) ----------
+
+
+@router.get("/api/sign/options")
+def sign_options(request: Request) -> dict[str, str | bool]:
+    return {
+        "default_language": settings_of(request).sign_language,
+        "model": request.app.state.sign.glosser is not None,
+    }
+
+
+@router.get("/api/sign/lexicon")
+def sign_lexicon(request: Request, language: SignLanguage = "isl") -> list[SignClip]:
+    return repo_of(request).sign_clips(language)
+
+
+@router.get("/api/sign/clips/{clip_id}")
+def sign_clip(request: Request, clip_id: int) -> FileResponse:
+    found = repo_of(request).sign_clip_file(clip_id)
+    if found is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Clip not found.")
+    stored_name, media_type = found
+    path = settings_of(request).files_dir / Path(stored_name).name
+    if not path.is_file():
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Clip not found.")
+    return FileResponse(path, media_type=media_type)
+
+
+@router.post("/api/sign/gloss")
+async def sign_gloss(request: Request, body: SignGlossRequest) -> SignGlossResponse:
+    """Gloss for one finished caption line. Partial captions are never sent here."""
+    client = request.client.host if request.client else "unknown"
+    allowed, retry_after = request.app.state.sign_rate_limiter.check(client)
+    if not allowed:
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "Too many sign requests.",
+            headers={"Retry-After": str(retry_after)},
+        )
+    language = body.language or settings_of(request).sign_language
+    clips = {c.gloss: c.url for c in repo_of(request).sign_clips(language)}
+    service = request.app.state.sign
+    try:
+        async with request.app.state.llm_limiter.slot(BACKGROUND):
+            return await service.gloss(body.text, language, clips)
+    except TutorBusyError:
+        # The model is busy with questions: English word order now, labelled as such.
+        return word_order_response(body.text, language, clips)

@@ -1,5 +1,7 @@
 import type {
   SavedNotes,
+  SignClip,
+  SignLanguage,
   AudioChunkResponse,
   AuthStatus,
   ChapterDetail,
@@ -148,6 +150,17 @@ export const api = {
       '/api/teacher/settings/student-recording',
       json('PUT', { allowed }),
     ),
+  signClips: (language: SignLanguage, signal?: AbortSignal) =>
+    request<SignClip[]>(`/api/teacher/sign-lexicon?language=${language}`, opt(signal)),
+  addSignClip: (language: SignLanguage, gloss: string, clip: File) => {
+    const form = new FormData();
+    form.set('language', language);
+    form.set('gloss', gloss);
+    form.set('clip', clip);
+    return request<SignClip>('/api/teacher/sign-lexicon', { method: 'POST', body: form });
+  },
+  deleteSignClip: (id: number) =>
+    request<{ deleted: number }>(`/api/teacher/sign-lexicon/${id}`, { method: 'DELETE' }),
   studentDocuments: (signal?: AbortSignal) =>
     request<{ count: number }>('/api/teacher/student-documents', opt(signal)),
   deleteStudentDocuments: () =>

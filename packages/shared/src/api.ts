@@ -570,3 +570,32 @@ export interface RecordingOptions {
   whisper: boolean;
   notes: boolean;
 }
+
+/** Experimental sign view (Spec2 §0.4). Machine-generated; never an interpretation. */
+export type SignLanguage = 'isl' | 'asl';
+
+export interface SignToken {
+  gloss: string;
+  /** No verified clip: show the word letter by letter. */
+  fingerspell: boolean;
+  clip_url?: string | null;
+}
+
+export interface SignGlossResponse {
+  language: SignLanguage;
+  tokens: SignToken[];
+  glossed_by: 'local-model' | 'word-order';
+}
+
+export interface SignOptions {
+  default_language: SignLanguage;
+  model: boolean;
+}
+
+export interface SignClip {
+  id: number;
+  language: SignLanguage;
+  gloss: string;
+  url: string;
+  verified_at: string;
+}

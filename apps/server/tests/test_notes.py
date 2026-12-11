@@ -95,13 +95,21 @@ def test_teacher_class_notes_are_saved_and_visible_to_students(tmp_path: Path) -
         assert teacher.post(f"/api/teacher/sessions/{session['id']}/notes").status_code == 409
 
         lines = [(line.text, line.offset_ms) for line in LINES]
-        teacher.app.state.repo.append_lines(session["id"], lines)
-        fake = FakeNotes(GROUNDED)
+        # The scripted lecture may already have written lines: cite the seqs these got.
+        saved_lines = teacher.app.state.repo.append_lines(session["id"], lines)
+        seq = [line.seq for line in saved_lines]
+        fake = FakeNotes(
+            notes_json(
+                ("definition", "Current is the flow of electric charge.", [seq[0]]),
+                ("formula", "Ohm's law: V equals I times R.", [seq[1]]),
+                ("key_point", "Batteries store chemical energy for years.", [seq[0]]),
+            )
+        )
         teacher.app.state.notes = fake
         saved = teacher.post(f"/api/teacher/sessions/{session['id']}/notes")
         assert saved.status_code == 200, saved.text
         assert saved.json()["dropped_points"] == 1
-        assert [line.text for line in fake.seen] == [line.text for line in LINES]
+        assert [line.text for line in fake.seen][-3:] == [line.text for line in LINES]
 
         shown = student.get(f"/api/chapters/{chapter['id']}/notes").json()
         assert shown[0]["notes"]["title"] == "Electric circuits"

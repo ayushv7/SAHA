@@ -29,6 +29,7 @@ from saha_server.limiters import BoundedSlotLimiter, SlidingWindowLimiter
 from saha_server.notes import create_notes_provider
 from saha_server.observability import configure_logging, request_correlation
 from saha_server.providers.diagram import create_diagram_extractor
+from saha_server.providers.sign import create_sign_service
 from saha_server.providers.speech import (
     AudioLimiter,
     SpeechProvider,
@@ -59,6 +60,7 @@ def _shared_state(app: FastAPI, settings: Settings, repo: Repository, db: Databa
     app.state.upload_tasks = set()
     app.state.translator = create_translator(settings)
     app.state.notes = create_notes_provider(settings)
+    app.state.sign = create_sign_service(settings)
     # shortcut: one gate per process; the student and teacher servers each have their own, and
     # Ollama queues between them. Upgrade to a cross-process queue if both get heavy LLM traffic.
     app.state.llm_limiter = BoundedSlotLimiter(
@@ -203,6 +205,7 @@ def create_student_app(
     app.state.audio_limiter = AudioLimiter(
         settings.whisper_max_concurrent, settings.whisper_max_queue
     )
+    app.state.sign_rate_limiter = SlidingWindowLimiter(max_requests=60, window_seconds=60.0)
     app.state.document_rate_limiter = SlidingWindowLimiter(
         max_requests=settings.student_upload_rate_per_hour, window_seconds=3600.0
     )

@@ -22,6 +22,7 @@ from saha_server.schemas import (
     SavedNotes,
     SessionStatus,
     SessionSummary,
+    SignClip,
     Transcript,
     TranscriptLine,
     UlrDocument,
@@ -991,6 +992,51 @@ class Repository:
             Chunk(id=int(i or 0), source="transcript", page=None, text=t)
             for i, t in zip(ids, texts, strict=True)
         ]
+
+    # ---- sign lexicon ----
+
+    def sign_clips(self, language: str) -> list[SignClip]:
+        with self.db.connect() as conn:
+            rows = conn.execute(
+                "SELECT id, language, gloss, verified_at FROM sign_lexicon"
+                " WHERE language = ? ORDER BY gloss",
+                (language,),
+            ).fetchall()
+        return [SignClip(**dict(r), url=f"/api/sign/clips/{r['id']}") for r in rows]
+
+    def sign_clip_file(self, clip_id: int) -> tuple[str, str] | None:
+        with self.db.connect() as conn:
+            row = conn.execute(
+                "SELECT stored_name, media_type FROM sign_lexicon WHERE id = ?", (clip_id,)
+            ).fetchone()
+        return (row["stored_name"], row["media_type"]) if row else None
+
+    def save_sign_clip(
+        self, language: str, gloss: str, stored_name: str, media_type: str
+    ) -> tuple[SignClip, str | None]:
+        """Adds or replaces the clip for a gloss; returns it and the replaced file's name."""
+        with self.db.connect() as conn:
+            old = conn.execute(
+                "SELECT stored_name FROM sign_lexicon WHERE language = ? AND gloss = ?",
+                (language, gloss),
+            ).fetchone()
+            conn.execute(
+                "INSERT INTO sign_lexicon (language, gloss, stored_name, media_type, verified_at)"
+                " VALUES (?, ?, ?, ?, ?) ON CONFLICT(language, gloss) DO UPDATE SET"
+                " stored_name = excluded.stored_name, media_type = excluded.media_type,"
+                " verified_at = excluded.verified_at",
+                (language, gloss, stored_name, media_type, now_iso()),
+            )
+        clip = next(c for c in self.sign_clips(language) if c.gloss == gloss)
+        return clip, (str(old["stored_name"]) if old else None)
+
+    def delete_sign_clip(self, clip_id: int) -> str | None:
+        with self.db.connect() as conn:
+            row = conn.execute(
+                "SELECT stored_name FROM sign_lexicon WHERE id = ?", (clip_id,)
+            ).fetchone()
+            conn.execute("DELETE FROM sign_lexicon WHERE id = ?", (clip_id,))
+        return str(row["stored_name"]) if row else None
 
     def prune_expired_logins(self) -> int:
         with self.db.connect() as conn:

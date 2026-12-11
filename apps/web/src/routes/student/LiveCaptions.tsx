@@ -12,6 +12,7 @@ import { useAsync } from '../../lib/useAsync';
 import { useCaptions } from '../../lib/useCaptions';
 import { useIdParam } from '../../lib/params';
 import { CaptionDisplay, type CaptionConfig } from '../../components/CaptionDisplay';
+import { SignView } from '../../components/sign/SignView';
 import { IslSlot } from '../../components/IslSlot';
 import { PageHeader } from '../../components/PageHeader';
 import { ErrorState, Loading, Notice } from '../../components/Status';
@@ -99,6 +100,9 @@ function Live({ session, bundle }: { session: SessionSummary; bundle: LoadedBund
           <WhyThisIsOn supports={supports.inContext} />
         </div>
         <aside aria-label="Class materials">
+          {supports.on('sign-view') && (
+            <SignView lines={captions.lines} ended={captions.connection === 'ended'} />
+          )}
           {supports.on('isl-slot') && <IslSlot />}
           {bundle && <SharedFiles bundle={bundle} />}
         </aside>

@@ -8,6 +8,7 @@ import { Dashboard } from './routes/Dashboard';
 import { DiagramReview } from './routes/DiagramReview';
 import { Insights } from './routes/Insights';
 import { LiveClass } from './routes/LiveClass';
+import { SignLexicon } from './routes/SignLexicon';
 import { Transcripts } from './routes/Transcripts';
 import { UploadPage } from './routes/UploadPage';
 
@@ -40,6 +41,7 @@ export const routes = [
       { path: 'transcripts', element: <Transcripts /> },
       { path: 'diagrams', element: <DiagramReview /> },
       { path: 'insights', element: <Insights /> },
+      { path: 'sign-lexicon', element: <SignLexicon /> },
       { path: '*', element: <NotFound /> },
     ],
   },

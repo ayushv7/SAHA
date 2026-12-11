@@ -7,6 +7,9 @@ import type {
   HealthResponse,
   RecordingOptions,
   SavedNotes,
+  SignGlossResponse,
+  SignLanguage,
+  SignOptions,
   Quiz,
   QuizAttempt,
   SessionStatus,
@@ -133,6 +136,13 @@ export const api = {
   },
   recordingNotes: (chapterId: number) =>
     request<SavedNotes>(`/api/student/recordings/${chapterId}/notes`, { method: 'POST' }),
+  signOptions: (signal?: AbortSignal) =>
+    request<SignOptions>('/api/sign/options', signal ? { signal } : {}),
+  signGloss: (text: string, language: SignLanguage | null, signal?: AbortSignal) =>
+    request<SignGlossResponse>(
+      '/api/sign/gloss',
+      jsonInit('POST', language ? { text, language } : { text }, signal),
+    ),
   deleteDocument: (id: number) =>
     request<{ deleted: number }>(`/api/student/documents/${id}`, { method: 'DELETE' }),
 };

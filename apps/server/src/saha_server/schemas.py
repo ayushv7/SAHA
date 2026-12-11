@@ -485,3 +485,35 @@ class SavedNotes(BaseModel):
 
 class StudentRecordingSetting(BaseModel):
     allowed: bool
+
+
+# ---- Experimental sign view (Spec2 §0.4) ----
+
+SignLanguage = Literal["isl", "asl"]
+
+
+class SignToken(BaseModel):
+    gloss: str
+    # True when no verified clip exists: the client shows the word letter by letter.
+    fingerspell: bool
+    clip_url: str | None = None
+
+
+class SignGlossRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=400)
+    language: SignLanguage | None = None
+
+
+class SignGlossResponse(BaseModel):
+    language: SignLanguage
+    tokens: list[SignToken]
+    # "local-model": sign-language word order from the local model; "word-order": English order.
+    glossed_by: Literal["local-model", "word-order"]
+
+
+class SignClip(BaseModel):
+    id: int
+    language: SignLanguage
+    gloss: str
+    url: str
+    verified_at: str

@@ -82,6 +82,8 @@ class Settings(BaseSettings):
     # Student documents in other languages are translated to English by the local model.
     # Off keeps tests deterministic; .env.example turns it on.
     translation: Literal["off", "ollama"] = "off"
+    # Experimental machine sign view (Spec2 §0.4). ISL by default: SAHA targets Indian schools.
+    sign_language: Literal["isl", "asl"] = "isl"
     student_uploads: bool = True
     student_upload_rate_per_hour: int = Field(default=20, ge=1, le=500)
     student_lesson_retention_days: int = Field(default=90, ge=1, le=3650)

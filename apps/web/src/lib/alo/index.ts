@@ -32,7 +32,8 @@ export type SupportId =
   | 'chunked-questions'
   | 'reveal-options'
   | 'pointer-narration'
-  | 'explore-by-touch';
+  | 'explore-by-touch'
+  | 'sign-view';
 
 export type Context = 'classroom' | 'chapter' | 'quiz';
 
@@ -150,6 +151,11 @@ export const SUPPORTS: Record<SupportId, SupportInfo> = {
     contexts: ['classroom', 'chapter', 'quiz'],
     pathways: ['non-visual'],
   },
+  'sign-view': {
+    label: 'Experimental sign view (machine-generated) beside the captions',
+    contexts: ['classroom'],
+    pathways: [],
+  },
   'explore-by-touch': {
     label: 'Explore by touch: drag a finger to hear items, double-tap to activate',
     contexts: ['classroom', 'chapter', 'quiz'],
@@ -225,6 +231,13 @@ export function decideSupports(input: AloInput): Support[] {
     }
     if (id === 'large-captions' && device.narrowScreen && pathways.includes('low-vision')) {
       reasons.push('Your screen is small, so large captions help most here.');
+    }
+
+    // Offered, never switched on for anyone: machine signing is unvalidated.
+    if (id === 'sign-view' && pathways.includes('deaf-hoh')) {
+      reasons.push(
+        'Off until you turn it on: machine-generated signing is experimental and may be wrong.',
+      );
     }
 
     // Hard limits: a support the device or network cannot provide stays off.

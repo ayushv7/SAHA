@@ -92,3 +92,20 @@ access to one's own documents (they expire with retention).
 
 Migration v10 adds `notes` and `server_settings`. Notes are generated synchronously in the request (up to 120 s)
 rather than as a persisted job.
+
+## §0.4 Experimental sign view
+
+| Capability                                                                                                                       | Status                          | Evidence                                                                                                                                            |
+| -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Label "Experimental sign view (machine-generated) — may be inaccurate." on every render; never called an interpreter             | Implemented & verified          | `components/sign/SignView.tsx`; `SignView.test.tsx`; Accessibility page, README, SPEC updated                                                       |
+| Finished caption lines only, one line behind; partials never sent                                                                | Implemented & verified          | `lineToSign`; unit test                                                                                                                             |
+| Gloss by local Qwen (strict schema) or English word order, labelled which; cached per line, shared by all devices                | Implemented & verified (mocked) | `providers/sign.py`; `tests/test_sign.py`                                                                                                           |
+| Gloss quality                                                                                                                    | **Unvalidated**                 | Real Qwen returned English word order with articles for both ISL and ASL (`docs/benchmarks/`). Quality is unvalidated until Deaf signers review it. |
+| Teacher-verified lexicon clips (upload, replace, remove), teacher-protected; fingerspelling for everything else                  | Implemented & verified          | `/api/teacher/sign-lexicon`, `routes/SignLexicon.tsx`; tests (404 on :8000, 401 without login, magic bytes)                                         |
+| Player: play/pause, speed 0.5–1.5×, show gloss text; Motion Off shows still text keyframes                                       | Implemented & verified          | `SignView.tsx`; Motion Off test                                                                                                                     |
+| ALO `sign-view`: offered to Deaf & HoH with a reason, off until the learner turns it on; ISL default, ASL selectable per learner | Implemented & verified          | ALO rule + test; settings select                                                                                                                    |
+| Sign view in the transcript (chapter) view                                                                                       | Missing                         | Only on the live caption page                                                                                                                       |
+| Fingerspelling handshape images                                                                                                  | Missing                         | Letters are shown as text; no licensed alphabet assets are bundled (`docs/THIRD_PARTY.md`)                                                          |
+| sign.mt renderer                                                                                                                 | Not integrated                  | Licence decision in `docs/THIRD_PARTY.md`                                                                                                           |
+
+Migration v11 adds `sign_lexicon`.

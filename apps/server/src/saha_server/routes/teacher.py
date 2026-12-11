@@ -5,6 +5,7 @@ Everything except health and sign-in needs a teacher login; writes also need the
 
 import asyncio
 import contextlib
+import re
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Annotated
@@ -88,6 +89,8 @@ from saha_server.schemas import (
     SavedNotes,
     SaveQuizRequest,
     SessionSummary,
+    SignClip,
+    SignLanguage,
     StartSessionRequest,
     StudentRecordingSetting,
     TeacherChapterQuiz,
@@ -362,6 +365,57 @@ def delete_student_documents(
             repo, settings_of(request), repo.student_documents_before(cutoff)
         )
     }
+
+
+# ---------- sign lexicon: teacher-verified clips for the experimental sign view ----------
+
+CLIP_TYPES = {".mp4": "video/mp4", ".webm": "video/webm"}
+_GLOSS_NAME = re.compile(r"^[A-Z0-9][A-Z0-9-]{0,39}$")
+
+
+@router.get("/api/teacher/sign-lexicon")
+def list_sign_clips(request: Request, language: SignLanguage = "isl") -> list[SignClip]:
+    return repo_of(request).sign_clips(language)
+
+
+@router.post("/api/teacher/sign-lexicon", status_code=status.HTTP_201_CREATED)
+async def add_sign_clip(
+    request: Request,
+    language: Annotated[SignLanguage, Form()],
+    gloss: Annotated[str, Form(max_length=40)],
+    clip: Annotated[UploadFile, File()],
+) -> SignClip:
+    """Uploading a clip is the teacher's verification that it shows this sign correctly."""
+    gloss = gloss.strip().upper()
+    if not _GLOSS_NAME.fullmatch(gloss):
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "Use upper-case letters, digits and hyphens for the gloss, e.g. CURRENT or OHM-LAW.",
+        )
+    settings = settings_of(request)
+    data = await read_limited(clip, settings.max_upload_bytes, "clip")
+    suffix = Path(clip.filename or "").suffix.lower()
+    is_mp4 = suffix == ".mp4" and data[4:8] == b"ftyp"
+    is_webm = suffix == ".webm" and data.startswith(b"\x1a\x45\xdf\xa3")
+    if not (is_mp4 or is_webm):
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "Upload an MP4 or WebM video clip."
+        )
+    settings.files_dir.mkdir(parents=True, exist_ok=True)
+    stored = store_file(settings.files_dir, data, suffix)
+    saved, replaced = repo_of(request).save_sign_clip(language, gloss, stored, CLIP_TYPES[suffix])
+    if replaced:
+        (settings.files_dir / Path(replaced).name).unlink(missing_ok=True)
+    return saved
+
+
+@router.delete("/api/teacher/sign-lexicon/{clip_id}")
+def delete_sign_clip(request: Request, clip_id: int) -> dict[str, int]:
+    stored = repo_of(request).delete_sign_clip(clip_id)
+    if stored is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Clip not found.")
+    (settings_of(request).files_dir / Path(stored).name).unlink(missing_ok=True)
+    return {"deleted": clip_id}
 
 
 @router.get("/api/teacher/chapters/{chapter_id}/quiz")

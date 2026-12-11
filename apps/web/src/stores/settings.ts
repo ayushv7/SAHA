@@ -40,6 +40,8 @@ export interface LearnerProfile {
   motion: MotionSetting;
   /** Light or dark paper; System follows the device. */
   theme: ThemeSetting;
+  /** Sign language for the experimental sign view; null follows the school's setting. */
+  signLanguage: 'isl' | 'asl' | null;
 }
 
 /** Kept for the many components that read display and speech settings. */
@@ -75,6 +77,7 @@ export const defaultProfile: LearnerProfile = {
   typeOutAnswers: true,
   motion: 'auto',
   theme: 'system',
+  signLanguage: null,
 };
 
 const PROFILE_KEY = 'saha.profile';

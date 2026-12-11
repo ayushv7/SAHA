@@ -316,6 +316,19 @@ CREATE TABLE IF NOT EXISTS server_settings (
 );
 """
 
+# Sign lexicon (Spec2 §0.4): short clips a teacher uploads and verifies for one gloss each.
+_V11_SIGN_LEXICON = """
+CREATE TABLE IF NOT EXISTS sign_lexicon (
+    id INTEGER PRIMARY KEY,
+    language TEXT NOT NULL CHECK (language IN ('isl', 'asl')),
+    gloss TEXT NOT NULL,
+    stored_name TEXT NOT NULL,
+    media_type TEXT NOT NULL,
+    verified_at TEXT NOT NULL,
+    UNIQUE (language, gloss)
+);
+"""
+
 Migration = str | Callable[[sqlite3.Connection], None]
 ALL_MIGRATIONS: list[Migration] = [
     *MIGRATIONS,
@@ -323,6 +336,7 @@ ALL_MIGRATIONS: list[Migration] = [
     _V8_PERSISTENCE,
     _V9_STUDENT_DOCUMENTS,
     _V10_NOTES_AND_SETTINGS,
+    _V11_SIGN_LEXICON,
 ]
 CURRENT_SCHEMA_VERSION = len(ALL_MIGRATIONS)
 

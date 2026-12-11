@@ -61,8 +61,19 @@ export function AccessibilityPage() {
           <li>
             <strong>Honest scope & limitations:</strong> Automated axe checks cover rendered views
             but do not replace manual testing with physical assistive technologies. Tactile Braille
-            requires compatible external hardware, and ISL support consists only of pre-recorded
-            clips when provided.
+            requires compatible external hardware. Trusted ISL support is pre-recorded clips from a
+            qualified signer, when your school provides them.
+          </li>
+          <li>
+            <strong>Experimental sign view (machine-generated) — may be inaccurate:</strong> beside
+            live captions, SAHA can show signs for finished lines: clips your teachers verified, and
+            fingerspelling for every other word. It is not an interpreter or a translation, and Deaf
+            signers have not reviewed it. It is off until you turn it on.
+          </li>
+          <li>
+            <strong>Pointer narration:</strong> SAHA can speak what is under your mouse or finger
+            (Alt+Shift+P). Turn it off if you use NVDA, JAWS, VoiceOver or TalkBack, so you do not
+            hear things twice.
           </li>
         </ul>
       </section>
