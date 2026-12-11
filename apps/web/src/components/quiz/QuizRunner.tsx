@@ -1,4 +1,11 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { animate, motion } from 'motion/react';
+import { DURATION } from '../../lib/motion';
+import { useMotionLevel } from '../../lib/motion/useMotionLevel';
+import { chunkLine } from '../../lib/keyTerms';
+import { KeyTerms } from '../KeyTerms';
+import { CountUp } from '../motion/CountUp';
+import { useShake } from '../motion/useShake';
 import { Link } from 'react-router';
 import type { Chunk, Citation, QuizQuestion } from '@saha/shared';
 import { recordAttempt } from '../../lib/offline/sync';
@@ -29,6 +36,14 @@ interface QuizRunnerProps {
   audio?: boolean;
   /** Shown with the results, e.g. "Why this is on". */
   resultsExtra?: ReactNode;
+  /** Low vision: a large question card. */
+  large?: boolean;
+  /** Deaf & hard of hearing: written feedback with the full explanation, never spoken. */
+  textFeedback?: boolean;
+  /** Reading: the question in short chunks, with these key terms marked (null: off). */
+  chunkTerms?: readonly string[] | null;
+  /** Focus & sensory: answer options appear one at a time. */
+  revealOptions?: boolean;
   chapterId: number;
   questions: QuizQuestion[];
   /** Every question in the chapter's quiz, for mastery across topics. */
@@ -39,6 +54,10 @@ interface QuizRunnerProps {
 export function QuizRunner({
   audio = false,
   resultsExtra = null,
+  large = false,
+  textFeedback = false,
+  chunkTerms = null,
+  revealOptions = false,
   chapterId,
   questions,
   allQuestions,
@@ -55,6 +74,19 @@ export function QuizRunner({
   const heading = useRef<HTMLHeadingElement>(null);
   const feedback = useRef<HTMLDivElement>(null);
   const firstOption = useRef<HTMLInputElement>(null);
+  const [revealed, setRevealed] = useState(revealOptions ? 1 : Number.POSITIVE_INFINITY);
+  const level = useMotionLevel();
+  const [cardScope, shakeCard] = useShake<HTMLElement>();
+  const [buttonScope, shakeButton] = useShake<HTMLButtonElement>();
+  // A correct answer: one soft green wash over the card (a fade, so Reduced keeps it).
+  const celebrate = () => {
+    if (level === 'off') return;
+    void animate(
+      cardScope.current,
+      { backgroundColor: ['#fffefb', '#e6f2ef', '#fffefb'] },
+      { duration: DURATION.lg / 1000 },
+    );
+  };
   const finished = results.length === questions.length && checked === null;
   const question = questions[index];
 
@@ -110,7 +142,7 @@ export function QuizRunner({
     return (
       <section aria-labelledby={`${id}-done`}>
         <h2 id={`${id}-done`} tabIndex={-1} ref={heading}>
-          You got {correct} of {questions.length}
+          You got <CountUp value={correct} /> of {questions.length}
         </h2>
         <p>
           Your answers are saved on this device and sync with the school server when it is
@@ -139,6 +171,7 @@ export function QuizRunner({
   const check = async () => {
     if (chosen === null) {
       setError('Choose an answer first.');
+      shakeButton();
       firstOption.current?.focus();
       return;
     }
@@ -154,11 +187,13 @@ export function QuizRunner({
     });
     setChecked(correct);
     setResults((r) => [...r, correct]);
+    if (correct) celebrate();
+    else shakeCard();
     const verdict = correct
       ? 'Correct.'
       : `Not quite. The answer is: ${question.options[question.answer_index] ?? ''}.`;
     announce(verdict);
-    if (audio) {
+    if (audio && !textFeedback) {
       getSpeechEngine().speak(`${verdict} ${question.explanation}`, {
         rate,
         voiceURI,
@@ -166,20 +201,27 @@ export function QuizRunner({
         onError: () => undefined,
       });
     }
-    feedback.current?.focus();
   };
 
   const next = () => {
     setChecked(null);
     setChosen(null);
+    setRevealed(revealOptions ? 1 : Number.POSITIVE_INFINITY);
     if (index + 1 < questions.length) setIndex(index + 1);
   };
 
   const citation = questionCitation(question, chunks);
   const last = index + 1 === questions.length;
 
+  const visibleOptions = question.options.slice(0, revealed);
+  const allShown = visibleOptions.length >= question.options.length;
+
   return (
-    <section aria-labelledby={`${id}-q`} className="quiz">
+    <section
+      aria-labelledby={`${id}-q`}
+      className={large ? 'quiz quiz--large' : 'quiz'}
+      ref={cardScope}
+    >
       <p className="quiz__progress">
         Question {index + 1} of {questions.length} · {question.topic}
         {audio && ' · Audio quiz: press 1 to 4 to choose'}
@@ -188,7 +230,13 @@ export function QuizRunner({
         <span style={{ width: `${(index / questions.length) * 100}%` }} />
       </div>
       <h2 id={`${id}-q`} tabIndex={-1} ref={heading}>
-        {question.prompt}
+        {chunkTerms
+          ? chunkLine(question.prompt, 5).map((part) => (
+              <span key={part} className="quiz__chunk">
+                <KeyTerms text={part} terms={chunkTerms} />{' '}
+              </span>
+            ))
+          : question.prompt}
       </h2>
       <form
         onSubmit={(event) => {
@@ -200,7 +248,7 @@ export function QuizRunner({
         <fieldset className="field" aria-describedby={error ? `${id}-error` : undefined}>
           <legend className="visually-hidden">{question.prompt}</legend>
           <div className="quiz__options">
-            {question.options.map((option, i) => {
+            {visibleOptions.map((option, i) => {
               const state =
                 checked === null
                   ? ''
@@ -223,11 +271,22 @@ export function QuizRunner({
                       setError(null);
                     }}
                   />
-                  {option}
+                  {chunkTerms ? <KeyTerms text={option} terms={chunkTerms} /> : option}
                 </label>
               );
             })}
           </div>
+          {!allShown && checked === null && (
+            <button
+              type="button"
+              className="button button--secondary button--compact quiz__reveal"
+              onClick={() => {
+                setRevealed((n) => n + 1);
+              }}
+            >
+              Show the next option ({visibleOptions.length} of {question.options.length} shown)
+            </button>
+          )}
           {error && (
             <p className="field__error" id={`${id}-error`}>
               {error}
@@ -235,23 +294,43 @@ export function QuizRunner({
           )}
         </fieldset>
         {checked !== null && (
-          <div
+          <motion.div
             ref={feedback}
             tabIndex={-1}
-            className={checked ? 'status status--success' : 'status status--error'}
+            className={`${checked ? 'status status--success' : 'status status--error'}${textFeedback ? ' quiz__feedback--text' : ''}`}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ duration: DURATION.md / 1000, delay: checked ? 0 : 0.2 }}
           >
             <p className="status__title">
+              {checked && (
+                <svg
+                  viewBox="0 0 24 24"
+                  width="22"
+                  height="22"
+                  aria-hidden="true"
+                  className="quiz__tick"
+                >
+                  <motion.path
+                    d="M5 12.5l4.5 4.5L19 7.5"
+                    initial={{ pathLength: 0 }}
+                    animate={{ pathLength: 1 }}
+                    transition={{ duration: DURATION.md / 1000 }}
+                  />
+                </svg>
+              )}
               {checked
                 ? 'Correct.'
                 : `Not quite. The answer is: ${question.options[question.answer_index] ?? ''}.`}
             </p>
             <p>
+              {textFeedback && <strong>Why: </strong>}
               {question.explanation} {citation && <CitationChip citation={citation} />}
             </p>
-          </div>
+          </motion.div>
         )}
         <div className="button-row quiz__actions">
-          <button type="submit" className="button">
+          <button type="submit" className="button" ref={buttonScope}>
             {checked === null ? 'Check answer' : last ? 'See results' : 'Next question'}
           </button>
         </div>

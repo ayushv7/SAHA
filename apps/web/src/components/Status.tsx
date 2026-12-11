@@ -1,19 +1,41 @@
 import { useEffect, useRef, type ReactNode } from 'react';
+import { Inbox, type LucideIcon } from 'lucide-react';
 import { errorMessage } from '../lib/api';
+import { useMotionLevel } from '../lib/motion/useMotionLevel';
 
+/** Loading: still skeleton lines when motion is Full (no shimmer), plain text otherwise. */
 export function Loading({ label }: { label: string }) {
+  const level = useMotionLevel();
   return (
     <div className="status status--loading" role="status">
-      <p>{label}</p>
+      <p className={level === 'full' ? 'visually-hidden' : undefined}>{label}</p>
+      {level === 'full' && (
+        <div className="skeleton" aria-hidden="true">
+          <span className="skeleton__line skeleton__line--wide" />
+          <span className="skeleton__line" />
+          <span className="skeleton__line skeleton__line--short" />
+        </div>
+      )}
     </div>
   );
 }
 
-export function Empty({ title, children }: { title: string; children?: ReactNode }) {
+export function Empty({
+  title,
+  children,
+  icon: Icon = Inbox,
+}: {
+  title: string;
+  children?: ReactNode;
+  icon?: LucideIcon;
+}) {
   return (
-    <div className="status">
-      <p className="status__title">{title}</p>
-      {children}
+    <div className="status status--empty">
+      <Icon size={28} aria-hidden="true" className="status__icon" />
+      <div>
+        <p className="status__title">{title}</p>
+        {children}
+      </div>
     </div>
   );
 }

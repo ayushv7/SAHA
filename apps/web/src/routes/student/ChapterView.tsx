@@ -16,6 +16,7 @@ import { ConceptFlow } from '../../components/lesson/ConceptFlow';
 import { Magnifier } from '../../components/lesson/Magnifier';
 import { StepsView } from '../../components/lesson/StepsView';
 import { WhyThisIsOn } from '../../components/profile/WhyThisIsOn';
+import { ResizablePanes } from '../../components/layout/ResizablePanes';
 import { useCitation } from '../../stores/citation';
 import { useConnectivity } from '../../stores/network';
 import { PageHeader } from '../../components/PageHeader';
@@ -107,44 +108,62 @@ function Chapter({ bundle }: { bundle: LoadedBundle }) {
         </Notice>
       )}
       <ModeSwitch value={view} />
-      <div className={citation ? 'columns columns--split' : 'columns'}>
-        <div>
-          {citation && <SourcePane chapter={chapter} citation={citation} />}
-          {/* Hidden, not unmounted, so read-aloud position and searches survive the source view. */}
-          <div hidden={citation !== null} id="lesson">
-            {supports.on('vision-adapt') && (
-              <Magnifier chunks={chapter.chunks} containerId="lesson" />
-            )}
-            {view === 'listen' && (
-              <ListenView chapter={chapter} readAloudOn={supports.on('read-aloud')} />
-            )}
-            {view === 'captions' && <CaptionsView chapter={chapter} />}
-            {view === 'concept' && <ConceptFlow chunks={chapter.chunks} terms={terms} />}
-            {view === 'steps' && (
-              <StepsView
-                chunks={chapter.chunks}
-                checkpoints={supports.on('checkpoints')}
-                terms={terms}
-                onAskTutor={askTutor}
+      <ResizablePanes
+        storageKey="saha.panes.chapter"
+        defaults={[50, 30, 20]}
+        panes={[
+          {
+            label: 'lesson',
+            node: (
+              <>
+                {citation && <SourcePane chapter={chapter} citation={citation} />}
+                {/* Hidden, not unmounted, so read-aloud position and searches survive the source view. */}
+                <div hidden={citation !== null} id="lesson">
+                  {supports.on('vision-adapt') && (
+                    <Magnifier chunks={chapter.chunks} containerId="lesson" />
+                  )}
+                  {view === 'listen' && (
+                    <ListenView chapter={chapter} readAloudOn={supports.on('read-aloud')} />
+                  )}
+                  {view === 'captions' && <CaptionsView chapter={chapter} />}
+                  {view === 'concept' && <ConceptFlow chunks={chapter.chunks} terms={terms} />}
+                  {view === 'steps' && (
+                    <StepsView
+                      chunks={chapter.chunks}
+                      checkpoints={supports.on('checkpoints')}
+                      terms={terms}
+                      onAskTutor={askTutor}
+                    />
+                  )}
+                </div>
+                <WhyThisIsOn supports={supports.inContext} />
+              </>
+            ),
+          },
+          {
+            label: 'tutor',
+            node: (
+              <TutorPanel
+                chapter={chapter}
+                pack={tutor}
+                defaultMode={supports.on('simpler-answers') ? 'simpler' : 'standard'}
+                voice={supports.on('voice-question')}
               />
-            )}
-          </div>
-          <WhyThisIsOn supports={supports.inContext} />
-        </div>
-        <aside aria-label="Tutor, progress, diagrams and files">
-          {supports.on('isl-slot') && <IslSlot />}
-          {supports.on('diagram-voice') && <DiagramsPanel chapterId={chapter.id} set={diagrams} />}
-          <TutorPanel
-            chapter={chapter}
-            pack={tutor}
-            defaultMode={supports.on('simpler-answers') ? 'simpler' : 'standard'}
-            voice={supports.on('voice-question')}
-          />
-          <ProgressPanel chapterId={chapter.id} quiz={quiz} />
-          {!supports.on('diagram-voice') && <DiagramsPanel chapterId={chapter.id} set={diagrams} />}
-          <Files chapter={chapter} offline={!server} />
-        </aside>
-      </div>
+            ),
+          },
+          {
+            label: 'progress and files',
+            node: (
+              <aside aria-label="Progress, diagrams and files">
+                {supports.on('isl-slot') && <IslSlot />}
+                <DiagramsPanel chapterId={chapter.id} set={diagrams} />
+                <ProgressPanel chapterId={chapter.id} quiz={quiz} />
+                <Files chapter={chapter} offline={!server} />
+              </aside>
+            ),
+          },
+        ]}
+      />
     </>
   );
 }

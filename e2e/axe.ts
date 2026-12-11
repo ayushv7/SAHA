@@ -13,12 +13,15 @@ interface AxeResult {
 
 /** Runs axe (WCAG 2.2 A/AA, colour contrast included) on the page as it is now. */
 export async function expectAccessible(page: Page, label: string): Promise<void> {
-  // Pages fade in over 160ms; measuring contrast mid-fade would report faded text.
+  // Let enter animations settle first: measuring contrast mid-fade would report faded text.
+  // CSS and WAAPI animations are awaited (endless ones, like the 2 s live-dot pulse, are ignored);
+  // motion's JavaScript-driven springs get a short extra moment.
   await page.waitForFunction(() =>
-    (document.querySelector('.page')?.getAnimations() ?? []).every(
-      (a) => a.playState === 'finished',
-    ),
+    document
+      .getAnimations()
+      .every((a) => a.playState !== 'running' || a.effect?.getTiming().iterations === Infinity),
   );
+  await page.waitForTimeout(600);
   await page.addScriptTag({ content: axeSource });
   const violations = await page.evaluate(async () => {
     const axe = (

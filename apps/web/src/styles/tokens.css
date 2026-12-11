@@ -26,12 +26,13 @@
 
   /* Type scale (1.25), driven by --text-scale from the settings panel. */
   --text-scale: 1;
+  /* Type scale: body 17–18px; serif headings 44 / 32 / 24. */
   --step--1: calc(0.875rem * var(--text-scale));
-  --step-0: calc(1.0625rem * var(--text-scale));
-  --step-1: calc(1.3125rem * var(--text-scale));
-  --step-2: calc(1.625rem * var(--text-scale));
-  --step-3: calc(2.0625rem * var(--text-scale));
-  --step-4: calc(2.5625rem * var(--text-scale));
+  --step-0: calc(clamp(1.0625rem, 1rem + 0.2vw, 1.125rem) * var(--text-scale));
+  --step-1: calc(1.25rem * var(--text-scale));
+  --step-2: calc(1.5rem * var(--text-scale));
+  --step-3: calc(2rem * var(--text-scale));
+  --step-4: calc(2.75rem * var(--text-scale));
   --caption-scale: 1;
   --caption-size: calc(1.75rem * var(--text-scale) * var(--caption-scale));
 
@@ -47,14 +48,25 @@
   --space-5: 1.5rem;
   --space-6: 2rem;
   --space-7: 3rem;
-  --space-8: 4.5rem;
+  --space-8: 4rem;
 
   --measure: 70ch;
-  --page-width: 72rem;
+  --page-width: 85rem; /* 1360px */
+  --sidebar: 264px;
+  --rail: 72px;
   --radius: 4px;
   --border: 1px solid var(--rule);
   --focus-ring: 0 0 0 2px var(--focus-halo), 0 0 0 5px var(--focus);
-  --duration: 160ms;
+  --duration: 200ms;
+  /* Motion tokens (SPEC): 120 / 200 / 320 / 480 ms; ease-out to enter, ease-in to exit. */
+  --dur-xs: 120ms;
+  --dur-sm: 200ms;
+  --dur-md: 320ms;
+  --dur-lg: 480ms;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in: cubic-bezier(0.7, 0, 0.84, 0);
+  /* 1 when things may move; 0 in Reduced (fades only). */
+  --move: 1;
 }
 
 /* Settings panel: text size */
@@ -111,8 +123,15 @@
   --measure: 60ch;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  :root {
-    --duration: 0ms;
-  }
+/* Motion levels, set by the shell on <html data-motion>. */
+:root[data-motion='reduced'] {
+  --move: 0;
+}
+:root[data-motion='off'] {
+  --move: 0;
+  --duration: 0ms;
+  --dur-xs: 0ms;
+  --dur-sm: 0ms;
+  --dur-md: 0ms;
+  --dur-lg: 0ms;
 }

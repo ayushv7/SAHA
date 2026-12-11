@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { loadChapterBundle, type LoadedBundle } from '../../lib/offline/chapters';
 import { useAsync } from '../../lib/useAsync';
@@ -10,7 +10,9 @@ import { QuizRunner } from '../../components/quiz/QuizRunner';
 import { SourcePane } from '../../components/tutor/SourcePane';
 import { WhyThisIsOn } from '../../components/profile/WhyThisIsOn';
 import { useSupports } from '../../lib/alo/useSupports';
-import { masterySummary } from '../../lib/quiz/mastery';
+import { masterySummary, topicMastery } from '../../lib/quiz/mastery';
+import { keyTermsFrom } from '../../lib/keyTerms';
+import { MasteryRings } from '../../components/quiz/MasteryRings';
 import { pickShortQuiz } from '../../lib/quiz/shortQuiz';
 import { useAttempts } from '../../lib/quiz/useAttempts';
 import { attemptsFor } from '../../lib/offline/sync';
@@ -27,6 +29,7 @@ function Quiz({
   const { chapter, quiz } = bundle;
   const citation = useCitation((s) => s.open);
   const closeCitation = useCitation((s) => s.close);
+  const id = useId();
   const attempts = useAttempts(chapter.id);
   const supports = useSupports('quiz', masterySummary(quiz.questions, attempts));
   const short = !topic && supports.on('short-quiz');
@@ -65,8 +68,8 @@ function Quiz({
           </p>
         </Empty>
       ) : (
-        <div className={citation ? 'columns columns--split' : 'columns'}>
-          <div>
+        <div className="quiz-layout">
+          <div className="quiz-layout__main">
             {short && (
               <p className="field__hint">
                 {questions.length} questions, starting with what to revise. See “Why this is on”.
@@ -75,6 +78,10 @@ function Quiz({
             <QuizRunner
               key={topic ?? (short ? 'short' : 'all')}
               audio={supports.on('audio-quiz')}
+              large={supports.on('large-question')}
+              textFeedback={supports.on('text-feedback')}
+              chunkTerms={supports.on('chunked-questions') ? keyTermsFrom(quiz.questions) : null}
+              revealOptions={supports.on('reveal-options')}
               resultsExtra={<WhyThisIsOn supports={supports.inContext} open />}
               chapterId={chapter.id}
               questions={questions}
@@ -82,14 +89,23 @@ function Quiz({
               chunks={chapter.chunks}
             />
           </div>
-          {citation && (
-            <aside aria-label="Source">
-              <SourcePane chapter={chapter} citation={citation} />
-            </aside>
-          )}
+          <aside className="quiz-layout__side" aria-label="Mastery and sources">
+            {citation && <SourcePane chapter={chapter} citation={citation} />}
+            <section className="side-panel" aria-labelledby={`${id}-mastery`}>
+              <h2 id={`${id}-mastery`}>Your mastery</h2>
+              {attempts.length === 0 ? (
+                <p className="field__hint">Topic rings fill in as you answer.</p>
+              ) : (
+                <MasteryRings
+                  mastery={topicMastery(quiz.questions, attempts)}
+                  chapterId={chapter.id}
+                />
+              )}
+            </section>
+            <WhyThisIsOn supports={supports.inContext} />
+          </aside>
         </div>
       )}
-      <WhyThisIsOn supports={supports.inContext} />
     </>
   );
 }

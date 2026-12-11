@@ -10,8 +10,6 @@ test('MVP journey: steps 1–7', async ({ browser }) => {
 
   await test.step('1. Teacher uploads one chapter (PDF + notes)', async () => {
     await teacher.goto('/teacher/upload');
-    // First visit on this device: the pathway question can be skipped.
-    await teacher.getByRole('button', { name: 'Skip for now' }).click();
     await teacher.getByLabel('Subject').fill('Science');
     await teacher.getByLabel('Chapter title').fill('Electric circuits');
     await teacher.getByLabel('Chapter PDF').setInputFiles(fixture('chapter/electric-circuits.pdf'));
@@ -41,6 +39,8 @@ test('MVP journey: steps 1–7', async ({ browser }) => {
   await test.step('3. Transcript appears in the student’s chapter view', async () => {
     await expect(teacher.getByText('Session ended.')).toBeVisible({ timeout: 30_000 });
     await student.goto('/learn/1');
+    // The live class skipped onboarding; the first chapter visit asks, and it can be skipped.
+    await student.getByRole('button', { name: 'Skip for now' }).click();
     await student.getByRole('radio', { name: 'Captions and transcripts' }).check({ force: true });
     await expect(student.locator('.transcript')).toContainText('Good morning. Today we start');
     await expect(student.getByText('13 lines in total.')).toBeVisible();

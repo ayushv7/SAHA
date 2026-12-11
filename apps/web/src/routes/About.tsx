@@ -51,9 +51,6 @@ export function About() {
             <Link className="button" to="/">
               Start learning
             </Link>
-            <Link className="button button--secondary" to="/teacher">
-              I am a teacher
-            </Link>
           </div>
         </PageHeader>
         <HeroCaptions />

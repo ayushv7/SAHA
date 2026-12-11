@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { createJSONStorage, persist, type StateStorage } from 'zustand/middleware';
 import type { SupportId } from '../lib/alo';
 import type { PathwayId } from '../lib/pathways';
+import type { MotionSetting } from '../lib/motion';
 
 export type TextSize = 'standard' | 'large' | 'x-large';
 export type Contrast = 'standard' | 'high';
@@ -32,6 +33,8 @@ export interface LearnerProfile {
   lessonMode: LessonMode | null;
   /** Pre-written tutor answers appear word by word at reading pace (off with reduced motion). */
   typeOutAnswers: boolean;
+  /** Motion: auto follows the device and pathways; full, reduced or off are the learner's choice. */
+  motion: MotionSetting;
 }
 
 /** Kept for the many components that read display and speech settings. */
@@ -64,6 +67,7 @@ export const defaultProfile: LearnerProfile = {
   voiceURI: null,
   lessonMode: null,
   typeOutAnswers: true,
+  motion: 'auto',
 };
 
 const PROFILE_KEY = 'saha.profile';

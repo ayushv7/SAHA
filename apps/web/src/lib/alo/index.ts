@@ -26,7 +26,11 @@ export type SupportId =
   | 'no-motion'
   | 'step-sections'
   | 'short-quiz'
-  | 'checkpoints';
+  | 'checkpoints'
+  | 'large-question'
+  | 'text-feedback'
+  | 'chunked-questions'
+  | 'reveal-options';
 
 export type Context = 'classroom' | 'chapter' | 'quiz';
 
@@ -96,7 +100,7 @@ export const SUPPORTS: Record<SupportId, SupportInfo> = {
   },
   'key-terms': {
     label: 'Key terms highlighted',
-    contexts: ['classroom', 'chapter'],
+    contexts: ['classroom', 'chapter', 'quiz'],
     pathways: ['reading'],
   },
   'concept-flow': {
@@ -120,6 +124,22 @@ export const SUPPORTS: Record<SupportId, SupportInfo> = {
   checkpoints: {
     label: 'Checkpoints between sections',
     contexts: ['chapter'],
+    pathways: ['focus'],
+  },
+  'large-question': { label: 'Large question card', contexts: ['quiz'], pathways: ['low-vision'] },
+  'text-feedback': {
+    label: 'Written feedback with the full explanation, no sound cues',
+    contexts: ['quiz'],
+    pathways: ['deaf-hoh'],
+  },
+  'chunked-questions': {
+    label: 'Questions in short chunks',
+    contexts: ['quiz'],
+    pathways: ['reading'],
+  },
+  'reveal-options': {
+    label: 'One answer option at a time',
+    contexts: ['quiz'],
     pathways: ['focus'],
   },
 };

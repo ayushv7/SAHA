@@ -5,6 +5,7 @@ import { Home } from '../routes/Home';
 import { About } from '../routes/About';
 import { NotFound } from '../routes/NotFound';
 import { ProfilePage } from '../routes/ProfilePage';
+import { ProgressPage } from '../routes/ProgressPage';
 import { JoinClass } from '../routes/classroom/JoinClass';
 import { PathwaysPage } from '../routes/pathways/PathwaysPage';
 import { PathwayHub } from '../routes/pathways/PathwayHub';
@@ -43,6 +44,7 @@ export const routes = [
           { path: 'pathways', element: <PathwaysPage /> },
           { path: 'pathways/:pathwayId', element: <PathwayHub /> },
           { path: 'profile', element: <ProfilePage /> },
+          { path: 'progress', element: <ProgressPage /> },
           { path: 'teacher', element: <TeacherHome /> },
           { path: 'teacher/upload', element: <UploadChapter /> },
           { path: 'teacher/session', element: <StartSession /> },

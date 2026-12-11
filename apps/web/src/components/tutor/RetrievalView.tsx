@@ -1,4 +1,6 @@
 import type { RetrievalTrace } from '@saha/shared';
+import { motion } from 'motion/react';
+import { DURATION, EASE_OUT } from '../../lib/motion';
 import { CitationChip } from './CitationChip';
 import { longLabel } from './citationLabel';
 
@@ -23,7 +25,12 @@ export function RetrievalView({ trace, answered }: { trace: RetrievalTrace; answ
               <li key={p.chunkId}>
                 <span className="retrieval__label">{longLabel(p)}</span>
                 <span className="bar" aria-hidden="true">
-                  <span className="bar__fill" style={{ width: `${percent}%` }} />
+                  <motion.span
+                    className="bar__fill"
+                    initial={{ width: 0 }}
+                    animate={{ width: `${percent}%` }}
+                    transition={{ duration: DURATION.lg / 1000, ease: EASE_OUT }}
+                  />
                 </span>
                 <span className="retrieval__score">
                   {percent}%<span className="visually-hidden"> relevance</span>

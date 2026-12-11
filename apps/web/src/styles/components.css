@@ -26,16 +26,8 @@
   padding: 0 var(--space-5);
 }
 
-.site-header {
-  border-bottom: var(--border);
-  background: var(--paper);
-}
-.site-header__inner {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-3) var(--space-6);
-  padding-block: var(--space-4);
+main {
+  padding-block: var(--space-6) var(--space-8);
 }
 .wordmark {
   font-family: var(--font-display);
@@ -44,37 +36,6 @@
   color: var(--ink);
   text-decoration: none;
   letter-spacing: 0.02em;
-}
-.site-nav ul {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-5);
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.site-nav a {
-  color: var(--ink);
-  text-decoration: none;
-  padding-block: var(--space-1);
-  border-bottom: 3px solid transparent;
-}
-.site-nav a:hover {
-  border-bottom-color: var(--rule);
-}
-.site-nav a[aria-current='page'] {
-  border-bottom-color: var(--teal);
-  font-weight: 700;
-}
-.site-header__tools {
-  margin-left: auto;
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-}
-
-main {
-  padding-block: var(--space-6) var(--space-8);
 }
 main:focus {
   outline: none;

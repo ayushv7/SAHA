@@ -4,6 +4,8 @@ import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { routes } from './router';
 import { expectNoAxeViolations } from '../test/axe';
+import { useProfile } from '../stores/settings';
+import { useToasts } from '../stores/toast';
 import { fakeFetch } from '../test/fixtures';
 
 function renderAt(path: string) {
@@ -94,16 +96,32 @@ describe('app shell', () => {
     expect(localStorage.getItem('saha.profile')).toContain('"dyslexia":true');
   });
 
-  it('opens settings in a dialog from any page and returns focus on close', async () => {
+  it('opens the profile sheet from the sidebar, applies pathways and returns focus', async () => {
     const user = userEvent.setup();
     renderAt('/');
-    const opener = screen.getByRole('button', { name: 'Settings' });
+    const opener = screen.getByRole('button', { name: /Your profile/ });
     await user.click(opener);
-    const dialog = screen.getByRole('dialog', { name: 'Settings' });
-    expect(dialog).toHaveAttribute('open');
-    await user.click(within(dialog).getByRole('button', { name: 'Close' }));
-    expect(dialog).not.toHaveAttribute('open');
+    const sheet = await screen.findByRole('dialog', { name: 'Your profile' });
+    await user.click(within(sheet).getByRole('checkbox', { name: /Reading/ }));
+    expect(useProfile.getState().pathways).toEqual(['reading']);
+    expect(
+      within(sheet).getByRole('region', { name: 'Preview of live captions' }),
+    ).toBeInTheDocument();
+    await user.click(within(sheet).getByRole('radio', { name: 'Off' }));
+    expect(document.documentElement.dataset.motion).toBe('off');
+    await user.click(within(sheet).getByRole('button', { name: 'Close' }));
+    expect(sheet).not.toHaveAttribute('open');
     expect(opener).toHaveFocus();
+    expect(useToasts.getState().toasts.map((t) => t.message)).toContain('Pathways updated.');
+  });
+
+  it('has no Settings button or teacher links in the student app', () => {
+    renderAt('/');
+    expect(screen.queryByRole('button', { name: 'Settings' })).toBeNull();
+    expect(screen.queryByRole('link', { name: /teacher/i })).toBeNull();
+    expect(screen.getByRole('navigation', { name: 'Main' })).toHaveTextContent(
+      /Classroom.*Self-Learning.*Pathways.*Progress/,
+    );
   });
 });
 

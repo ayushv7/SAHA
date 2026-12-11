@@ -205,22 +205,27 @@ h3 {
 }
 
 /* ---------- Quiet page transitions ---------- */
-.page {
-  animation: page-in 160ms ease-out;
+/* Page changes (React <ViewTransition>): cross-fade plus an 8px slide; fade only in Reduced. */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
 }
-@keyframes page-in {
+::view-transition-old(.page-exit) {
+  animation: vt-out var(--dur-sm) var(--ease-in) both;
+}
+::view-transition-new(.page-enter) {
+  animation: vt-in var(--dur-md) var(--ease-out) both;
+}
+@keyframes vt-out {
+  to {
+    opacity: 0;
+    transform: translateY(calc(-8px * var(--move)));
+  }
+}
+@keyframes vt-in {
   from {
     opacity: 0;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .scribble path {
-    stroke-dashoffset: 0;
-    animation: none;
-  }
-  .quiz__option:hover:not(:has(input:disabled)) {
-    transform: none;
+    transform: translateY(calc(8px * var(--move)));
   }
 }
 
@@ -289,7 +294,7 @@ h3 {
 @keyframes device-in {
   from {
     opacity: 0;
-    transform: translateY(-4px);
+    transform: translateY(calc(-4px * var(--move)));
   }
 }
 
@@ -424,14 +429,31 @@ h3 {
   font-weight: 400;
 }
 
-/* ALO "No motion" (Focus & sensory pathway): same effect as the system reduced-motion setting. */
-:root[data-motion='reduced'] *,
-:root[data-motion='reduced'] *::before,
-:root[data-motion='reduced'] *::after {
-  animation-duration: 0.01ms !important;
-  animation-iteration-count: 1 !important;
-  transition-duration: 0.01ms !important;
+/* ---------- Motion levels ---------- */
+/* Off: everything is instant. */
+:root[data-motion='off'] *,
+:root[data-motion='off'] *::before,
+:root[data-motion='off'] *::after,
+:root[data-motion='off'] ::view-transition-group(*),
+:root[data-motion='off'] ::view-transition-old(*),
+:root[data-motion='off'] ::view-transition-new(*) {
+  animation: none !important;
+  transition: none !important;
   scroll-behavior: auto !important;
+}
+/* Reduced: fades stay; movement, scaling, spinning and drawing go. */
+:root[data-motion='reduced'] .scribble path {
+  animation: none;
+  stroke-dashoffset: 0;
+}
+:root[data-motion='reduced'] .focus-ring,
+:root[data-motion='reduced'] .sync__count,
+:root[data-motion='reduced'] .live-dot::after {
+  animation: none;
+}
+:root[data-motion='reduced'] *:hover,
+:root[data-motion='reduced'] *:active {
+  transform: none !important;
 }
 
 /* ---------- P7: student home, pathways, profile ---------- */

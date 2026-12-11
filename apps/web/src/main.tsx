@@ -9,6 +9,7 @@ import './styles/tokens.css';
 import './styles/base.css';
 import './styles/components.css';
 import './styles/paper.css';
+import './styles/shell.css';
 import { router } from './app/router';
 
 const root = document.getElementById('root');

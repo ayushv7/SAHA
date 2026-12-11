@@ -13,7 +13,7 @@ export function StudentHome() {
 
   return (
     <>
-      <PageHeader title="Self-Learning" eyebrow="Learn">
+      <PageHeader title="Self-Learning" eyebrow="Learn" transitionName="learn">
         <p className="lede">
           Pick a subject and a chapter. Everything here works without internet.
         </p>

@@ -7,6 +7,8 @@ import { validateUpload, type FieldErrors } from '../../lib/uploadValidation';
 import { PageHeader } from '../../components/PageHeader';
 import { ErrorState, Notice } from '../../components/Status';
 import { useAnnouncer } from '../../stores/announcer';
+import { LoadingButton } from '../../components/motion/LoadingButton';
+import { useShake } from '../../components/motion/useShake';
 
 type Submission =
   | { status: 'idle' }
@@ -51,6 +53,7 @@ export function UploadChapter() {
   const announce = useAnnouncer((s) => s.announce);
   const [errors, setErrors] = useState<FieldErrors>({});
   const [submission, setSubmission] = useState<Submission>({ status: 'idle' });
+  const [submitScope, shakeSubmit] = useShake<HTMLButtonElement>();
   const chapters = useAsync((signal) => api.chapters(signal), 'chapters');
   const subjects =
     chapters.state.status === 'success'
@@ -66,6 +69,7 @@ export function UploadChapter() {
     setErrors(found);
     const firstInvalid = Object.keys(found)[0];
     if (firstInvalid) {
+      shakeSubmit();
       document.getElementById(`${id}-${firstInvalid}`)?.focus();
       return;
     }
@@ -179,15 +183,21 @@ export function UploadChapter() {
           )}
         </Field>
         <div>
-          <button
-            className="button"
+          <LoadingButton
+            ref={submitScope}
             type="submit"
-            aria-disabled={submission.status === 'submitting'}
+            state={
+              submission.status === 'submitting'
+                ? 'loading'
+                : submission.status === 'done'
+                  ? 'done'
+                  : 'idle'
+            }
+            loadingLabel="Uploading and reading the PDF…"
+            doneLabel="Uploaded. Upload another chapter"
           >
-            {submission.status === 'submitting'
-              ? 'Uploading and reading the PDF…'
-              : 'Upload chapter'}
-          </button>
+            Upload chapter
+          </LoadingButton>
         </div>
       </form>
     </>

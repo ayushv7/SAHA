@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { useLocation } from 'react-router';
 import type { PathwayId } from '../../lib/pathways';
 import { useAnnouncer } from '../../stores/announcer';
 import { useProfile } from '../../stores/settings';
@@ -13,12 +14,15 @@ export function OnboardingDialog() {
   const announce = useAnnouncer((s) => s.announce);
   const dialog = useRef<HTMLDialogElement>(null);
   const [choice, setChoice] = useState<PathwayId[]>(saved);
+  // Never stand between a student and a live class (QR links land on /classroom/…).
+  const { pathname } = useLocation();
+  const blocked = pathname.startsWith('/classroom');
 
   useEffect(() => {
-    if (!onboarded && !dialog.current?.open) dialog.current?.showModal();
-  }, [onboarded]);
+    if (!onboarded && !blocked && !dialog.current?.open) dialog.current?.showModal();
+  }, [onboarded, blocked]);
 
-  if (onboarded) return null;
+  if (onboarded || blocked) return null;
 
   const finish = (pathways: PathwayId[]) => {
     update({ pathways, onboarded: true });

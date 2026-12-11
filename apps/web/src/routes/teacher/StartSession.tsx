@@ -2,6 +2,7 @@ import { useId, useState, type SubmitEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import type { ChapterSummary, SessionSummary } from '@saha/shared';
 import { api } from '../../lib/api';
+import { LoadingButton } from '../../components/motion/LoadingButton';
 import { useAsync } from '../../lib/useAsync';
 import { PageHeader } from '../../components/PageHeader';
 import { Empty, ErrorState, Loading } from '../../components/Status';
@@ -80,9 +81,14 @@ export function StartSession() {
               <ErrorState title="The session did not start." error={startError} />
             )}
             <div>
-              <button className="button" type="submit" aria-disabled={starting}>
-                {starting ? 'Starting…' : 'Start session'}
-              </button>
+              <LoadingButton
+                type="submit"
+                state={starting ? 'loading' : 'idle'}
+                loadingLabel="Starting…"
+                doneLabel="Started"
+              >
+                Start session
+              </LoadingButton>
             </div>
           </form>
           <section aria-labelledby={`${id}-live`}>

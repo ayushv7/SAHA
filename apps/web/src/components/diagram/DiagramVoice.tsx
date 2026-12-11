@@ -1,4 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { motion } from 'motion/react';
+import { DURATION, EASE_OUT } from '../../lib/motion';
 import type { Chunk, Diagram } from '@saha/shared';
 import {
   deadEndMessage,
@@ -231,10 +233,13 @@ export function DiagramVoice({ zoomable = false, diagram, chunks, onExit }: Diag
             const to = nodeById(diagram, edge.target);
             if (!from || !to) return null;
             return (
-              <path
+              <motion.path
                 key={edge.id}
                 className="wire"
                 d={wirePath([[from.x, from.y], ...edge.via, [to.x, to.y]])}
+                initial={{ pathLength: 0 }}
+                animate={{ pathLength: 1 }}
+                transition={{ duration: DURATION.lg / 1000, ease: EASE_OUT }}
               />
             );
           })}

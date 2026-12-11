@@ -1,4 +1,5 @@
 import type { ChapterSummary } from '@saha/shared';
+import { StaggerItem, StaggerList } from './motion/Stagger';
 import { useId, type ReactNode } from 'react';
 import { formatDateTime } from '../lib/format';
 
@@ -17,9 +18,9 @@ export function ChapterList({ chapters, renderAction }: ChapterListProps) {
       {[...bySubject].map(([subject, items], index) => (
         <section key={subject} aria-labelledby={`${idPrefix}-${index}`}>
           <h3 id={`${idPrefix}-${index}`}>{subject}</h3>
-          <ul className="record-list">
+          <StaggerList className="record-list">
             {items.map((chapter) => (
-              <li key={chapter.id}>
+              <StaggerItem key={chapter.id}>
                 <div>
                   <strong>{chapter.title}</strong>
                   <div className="record-list__meta">
@@ -27,9 +28,9 @@ export function ChapterList({ chapters, renderAction }: ChapterListProps) {
                   </div>
                 </div>
                 {renderAction(chapter)}
-              </li>
+              </StaggerItem>
             ))}
-          </ul>
+          </StaggerList>
         </section>
       ))}
     </div>

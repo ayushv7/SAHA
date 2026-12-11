@@ -42,3 +42,27 @@ All text is at least 4.5:1 on paper, sheet and surface (checked in Chrome with a
   - _High contrast_ is pure white and black, with no texture, no warm tint and no shadows.
   - _Dyslexia-friendly_ keeps the warm paper but drops ruled lines and uses wider spacing and
     60ch lines.
+
+## Shell and layout (P7a)
+
+- **Sidebar:** 264px, folding to a 72px icon rail (saved per device). Below 1024px it becomes a
+  modal drawer. Phones also get a bottom tab bar (Classroom · Learn · Profile) and a slim top bar.
+- **Grid:** fluid 12 columns, content up to 1360px. Home has two hero cards. The chapter has three
+  resizable panes (keyboard separators, sizes saved). The quiz is a question card plus a mastery
+  side panel.
+- **Type and rhythm:** serif headings at 44/32/24px, body 17–18px, 8px rhythm. Icons are Lucide,
+  always with a text label.
+
+## Motion (SPEC "Motion")
+
+- **Library:** `motion` for React, and React `<ViewTransition>` for page changes and for Home cards
+  that morph into their page header.
+- **Tokens (`src/lib/motion`):** 120/200/320/480 ms; ease-out to enter, ease-in to exit; one
+  spring (stiffness 380, damping 30). Opacity uses short tweens even when movement uses the spring.
+- **Levels:** Full; Reduced = fades only; Off = instant. Off is automatic with
+  prefers-reduced-motion or the Focus & sensory pathway, and the learner's Motion setting in the
+  profile sheet overrides it. The shell sets `<html data-motion>`, CSS uses `--move` (0 in Reduced)
+  and the `--dur-*` tokens (0 in Off), and `motion` is set to instant in Off.
+- **Rules:** no flashing, shimmer or confetti, and nothing loops faster than 2 s (the live dot
+  pulses every 2 s; the spinner turns once every 2 s). Skeletons appear only at Full, and they
+  stand still.
