@@ -13,7 +13,10 @@ SPEC.md is the source of truth. Product facts come from /docs/*.pdf only; never 
 ## Rules
 
 - Hard capabilities go behind a provider interface (speech, tutor, diagram, storage), chosen via `.env`. Simulated providers set `simulated = True`, so the Demo mode badge shows.
-- Honesty: label anything simulated in the UI and README. No fake testimonials, logos or user numbers.
+- Honesty: label anything simulated in the UI and README. No fake testimonials, logos or user numbers. Labels: "Local model", "Cached · offline", "Cloud · online", "Demo", "Local Whisper", "Scripted lecture (demo)", "Browser speech · online". The sign view is always "Experimental sign view (machine-generated) — may be inaccurate." Cloud is never a silent fallback.
+- Migrations in `db.py` are append-only (`ALL_MIGRATIONS`); never edit a shipped one. `saha-teacher check-db` must stay clean. `APP_ENV=production` refuses simulated providers unless `ALLOW_DEMO_PROVIDERS=true`.
+- Student-owned content (`chapters.owner_hash`) is guarded by `routes/deps.guard_owned_content` on every router; keep it on new routes with a `chapter_id` or `file_id`.
+- Status with evidence per feature: `docs/STATUS.md`. Update it with every change.
 - No `any`, no dead code, no `assert` in server code. Validate on both client and server.
 - Every screen has loading, empty and error states. Every page renders `<PageHeader>` (h1 + document title).
 - Accessibility: WCAG 2.2 AA. Use semantic HTML first, visible focus, 44px targets (inline chips ≥ 24px, WCAG 2.5.8), `aria-live` via `useAnnouncer`. Partial captions are never announced.

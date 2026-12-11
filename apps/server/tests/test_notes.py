@@ -84,7 +84,8 @@ class FakeWhisper(WhisperSpeechProvider):
 
 
 def test_teacher_class_notes_are_saved_and_visible_to_students(tmp_path: Path) -> None:
-    settings = make_settings(tmp_path)
+    # A slow scripted lecture keeps the class live while the test adds its own lines.
+    settings = make_settings(tmp_path, pace=60.0)
     with (
         TestClient(create_student_app(settings)) as student,
         TestClient(create_teacher_app(settings)) as raw_teacher,

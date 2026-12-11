@@ -121,3 +121,16 @@ uv run saha-teacher prune --days 7
 | **LAN only (no internet)** | Uploaded ULR/OCR PDFs & images, live Whisper captions, local Ollama tutor, diagram review, quiz generation & attempt sync             | Optional cloud Gemini diagram vision unavailable                        |
 | **Offline (device only)**  | Previously opened chapters cached in IndexedDB, verified diagrams (`cached-verified`), pre-cached lessons, offline MCQs & queued sync | Cannot run server Whisper, server Ollama, or OCR on uncached files      |
 | **Internet + LAN**         | All capabilities including optional configured Gemini Vision diagram extraction                                                       | External providers never run unless explicitly configured on the server |
+
+## Checks and operations (added 2026-12-12)
+
+- Liveness `GET /api/health/live`, readiness `GET /api/health/ready` on both servers (503 when the database is
+  unreachable, the schema drifted or the files directory is not writable). Compose health checks use readiness.
+- `saha-teacher check-db` compares the database with a fresh install and exits 1 on drift. Run it after every update.
+- Docker image installs Tesseract (`--build-arg OCR_LANGS="eng hin"` for Hindi) and keeps Whisper models in the
+  `saha-models` volume (`HF_HOME=/models`). Containers reach host Ollama through `host.docker.internal`.
+- Podman: `podman compose up --build`; on SELinux add `:Z` to the volume mounts.
+- Update: back up (`saha-teacher backup`) → pull a tag → start (migrations run forward only) → `check-db` →
+  readiness green. Rollback = restore the backup (`saha-teacher restore <file>`) and the previous tag.
+- Firewall: port 8000 open to the student LAN; port 8001 only for staff devices or localhost. Behind TLS
+  (`deploy/Caddyfile.example`) set `SECURE_COOKIE=true`.
