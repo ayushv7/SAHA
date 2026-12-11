@@ -93,6 +93,7 @@ export function positionWords({ x, y }: Pick<DiagramNode, 'x' | 'y'>): string {
 }
 
 export const UNVERIFIED_WARNING = 'Warning: this label has not been checked by a teacher.';
+export const EXACT_UNVERIFIED_WARNING = 'Unverified label — please confirm with a teacher or peer.';
 
 /** What DiagramVoice says on arriving at a part. */
 export function describeNode(diagram: Diagram, id: string): string {
@@ -106,6 +107,53 @@ export function describeNode(diagram: Diagram, id: string): string {
     links.length ? `Wires go ${links.join(', ')}.` : 'Not connected.',
   ];
   return parts.filter(Boolean).join(' ');
+}
+
+/** Separates verified connections from pending/unverified links so relationships are never overstated. */
+export function connectionStatus(
+  diagram: Diagram,
+  id: string,
+): { verified: Neighbor[]; pending: Neighbor[] } {
+  const current = nodeById(diagram, id);
+  const all = neighbors(diagram, id);
+  if (!current) return { verified: [], pending: [] };
+  const verified: Neighbor[] = [];
+  const pending: Neighbor[] = [];
+  for (const n of all) {
+    const edgeOk = n.edge.verified !== false;
+    if (current.verified && n.node.verified && edgeOk) verified.push(n);
+    else pending.push(n);
+  }
+  return { verified, pending };
+}
+
+/** Diagram overview spoken on `O`. */
+export function diagramOverview(diagram: Diagram): string {
+  const verifiedCount = diagram.nodes.filter((n) => n.verified).length;
+  const unverifiedCount = diagram.nodes.length - verifiedCount;
+  const unverifiedEdges = diagram.edges.filter((e) => e.verified === false).length;
+  const originText = diagram.origin ? ` Source status: ${diagram.origin.replace('-', ' ')}.` : '';
+  const edgeNote =
+    unverifiedEdges > 0 ? ` ${unverifiedEdges} connection(s) pending verification.` : '';
+  return `Overview: ${diagram.title}. ${diagram.summary} ${diagram.nodes.length} parts (${verifiedCount} verified, ${unverifiedCount} unverified).${edgeNote}${originText}`;
+}
+
+/** Verification status readout spoken on `V`. */
+export function nodeVerificationInfo(diagram: Diagram, node: DiagramNode): string {
+  const state = node.verification_state ?? (node.verified ? 'teacher-verified' : 'ocr-checked');
+  const conf =
+    typeof node.confidence === 'number'
+      ? ` Confidence: ${Math.round(node.confidence * 100)}%.`
+      : '';
+  const ocr = node.ocr_text ? ` OCR read: ${node.ocr_text}.` : '';
+  const { pending } = connectionStatus(diagram, node.id);
+  const pendingNote = pending.length
+    ? ` Pending connections: ${pending.map((p) => p.node.label).join(', ')} (not claimed until checked).`
+    : '';
+  if (!node.verified) {
+    return `${EXACT_UNVERIFIED_WARNING} (${state}).${conf}${ocr} From page ${node.page}.${pendingNote}`;
+  }
+  return `Verified (${state}).${conf}${ocr} From page ${node.page}.${pendingNote}`;
 }
 
 export function deadEndMessage(direction: Direction): string {

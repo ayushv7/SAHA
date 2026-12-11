@@ -154,4 +154,23 @@ describe('ALO quiz rules for every pathway', () => {
     });
     expect(isOn(overridden, 'reveal-options')).toBe(false);
   });
+
+  it('combines all five pathways without crashes and explains multi-pathway conflicts/overrides', () => {
+    const allFive = decideSupports({
+      ...base,
+      pathways: ['non-visual', 'low-vision', 'deaf-hoh', 'reading', 'focus'],
+      overrides: { 'audio-quiz': false, 'no-motion': false },
+    });
+    expect(isOn(allFive, 'large-question')).toBe(true);
+    expect(isOn(allFive, 'text-feedback')).toBe(true);
+    expect(isOn(allFive, 'chunked-questions')).toBe(true);
+    expect(isOn(allFive, 'short-quiz')).toBe(true);
+    expect(isOn(allFive, 'reveal-options')).toBe(true);
+    expect(isOn(allFive, 'audio-quiz')).toBe(false);
+    expect(allFive.find((s) => s.id === 'audio-quiz')?.reasons).toEqual([
+      'You chose the Non-visual pathway.',
+      'You turned this off.',
+    ]);
+    expect(allFive.every((s) => !s.on || s.reasons.length > 0)).toBe(true);
+  });
 });

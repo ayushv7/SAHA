@@ -1,13 +1,16 @@
 """Read-only routes, on both servers (the teacher server puts them behind its login)."""
 
+import logging
+import sqlite3
+
 from fastapi import APIRouter, HTTPException, Request, status
 from fastapi.responses import FileResponse
 
 from saha_server.routes.deps import (
+    chapter_questions_for,
     checked_diagrams,
     diagrams_of,
     fingerprint,
-    quizzes_of,
     repo_of,
     settings_of,
     tutor_of,
@@ -20,9 +23,12 @@ from saha_server.schemas import (
     SessionStatus,
     SessionSummary,
     TutorPack,
+    UlrDocument,
 )
+from saha_server.ulr import Provenance, UlrTextBlock
 
 router = APIRouter()
+log = logging.getLogger(__name__)
 
 
 @router.get("/api/chapters")
@@ -38,6 +44,45 @@ def get_chapter(request: Request, chapter_id: int) -> ChapterDetail:
     return detail
 
 
+@router.get("/api/chapters/{chapter_id}/ulr")
+def get_chapter_ulr(request: Request, chapter_id: int) -> UlrDocument:
+    repo = repo_of(request)
+    stored = repo.chapter_ulr(chapter_id)
+    if stored is not None:
+        return stored
+    detail = repo.chapter_detail(chapter_id)
+    if detail is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Chapter not found.")
+    _, pdf_sha256 = repo.pdf_fingerprint(chapter_id)
+    pdf_file = next((f for f in detail.files if f.kind == "pdf"), None)
+    pdf_chunks = [c for c in detail.chunks if c.source == "pdf"]
+    return UlrDocument(
+        chapter_id=detail.id,
+        subject=detail.subject,
+        title=detail.title,
+        pdf_sha256=pdf_sha256 or "",
+        original_filename=pdf_file.filename if pdf_file else "chapter.pdf",
+        original_file_preserved=pdf_file is not None,
+        text_blocks=[
+            UlrTextBlock(
+                id=f"chunk-{c.id}",
+                kind="paragraph",
+                text=c.text,
+                provenance=Provenance(
+                    page=c.page or 1,
+                    method="heuristic",
+                    origin="derived",
+                    confidence=0.8,
+                    uncertain=True,
+                    uncertainty_reason="Synthesized from stored chunks for a legacy chapter.",
+                ),
+            )
+            for c in pdf_chunks
+        ],
+        warnings=["Legacy chapter without stored ULR extraction; blocks synthesized from chunks."],
+    )
+
+
 @router.get("/api/chapters/{chapter_id}/tutor")
 def tutor_pack(request: Request, chapter_id: int) -> TutorPack:
     """Pre-written answers for this chapter (empty if it is not one we have answers for)."""
@@ -49,14 +94,29 @@ def tutor_pack(request: Request, chapter_id: int) -> TutorPack:
 @router.get("/api/chapters/{chapter_id}/diagrams")
 def chapter_diagrams(request: Request, chapter_id: int) -> DiagramSet:
     pdf_sha256 = fingerprint(request, chapter_id)
-    return DiagramSet(
-        extractor=diagrams_of(request).status, diagrams=checked_diagrams(request, pdf_sha256)
-    )
+    try:
+        return DiagramSet(
+            extractor=diagrams_of(request).status, diagrams=checked_diagrams(request, pdf_sha256)
+        )
+    except sqlite3.Error as error:
+        log.exception(
+            "Diagram retrieval failed for chapter_id=%s (%s %s)",
+            chapter_id,
+            request.method,
+            request.url.path,
+        )
+        raise HTTPException(
+            status.HTTP_500_INTERNAL_SERVER_ERROR,
+            "Could not load chapter diagrams from the local database.",
+        ) from error
 
 
 @router.get("/api/chapters/{chapter_id}/quiz")
 def chapter_quiz(request: Request, chapter_id: int) -> Quiz:
-    return Quiz(questions=quizzes_of(request).questions_for(fingerprint(request, chapter_id)))
+    questions = chapter_questions_for(request, chapter_id)
+    if questions is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Chapter not found.")
+    return Quiz(questions=questions)
 
 
 @router.get("/files/{file_id}")

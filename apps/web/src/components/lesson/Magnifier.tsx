@@ -10,6 +10,7 @@ export function Magnifier({ chunks, containerId }: { chunks: Chunk[]; containerI
   const reading = useMemo(() => chapterSections(chunks).flatMap((s) => s.chunks), [chunks]);
   const [enabled, setEnabled] = useState(true);
   const [index, setIndex] = useState(0);
+  const [scale, setScale] = useState<1.5 | 2>(2);
   const current = reading[index];
 
   // Follow the pointer over the lesson text.
@@ -36,7 +37,7 @@ export function Magnifier({ chunks, containerId }: { chunks: Chunk[]; containerI
   }, [enabled, current]);
 
   return (
-    <div className="magnifier">
+    <div className={scale === 1.5 ? 'magnifier magnifier--15' : 'magnifier'}>
       <div className="button-row">
         <button
           type="button"
@@ -50,6 +51,26 @@ export function Magnifier({ chunks, containerId }: { chunks: Chunk[]; containerI
         </button>
         {enabled && (
           <>
+            <button
+              type="button"
+              className="chip chip--mode"
+              aria-pressed={scale === 1.5}
+              onClick={() => {
+                setScale(1.5);
+              }}
+            >
+              1.5× lens
+            </button>
+            <button
+              type="button"
+              className="chip chip--mode"
+              aria-pressed={scale === 2}
+              onClick={() => {
+                setScale(2);
+              }}
+            >
+              2× lens
+            </button>
             <button
               type="button"
               className="button button--secondary button--compact"

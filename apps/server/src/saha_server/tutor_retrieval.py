@@ -476,3 +476,23 @@ def answer_from_cached(
         retrieval=build_retrieval_trace(len(chunks), hits, cited_ids),
         fallback_reason=fallback_reason,
     )
+
+
+_INJECTION_PATTERNS = re.compile(
+    r"(?:ignore\s+(?:all\s+)?(?:previous|above|prior)\s+instructions|"
+    r"disregard\s+(?:previous|system)\s+instructions|"
+    r"you\s+are\s+now\b|new\s+system\s+prompt|"
+    r"<\|?(?:system|assistant|im_start|im_end)\|?>)",
+    re.IGNORECASE,
+)
+
+
+def sanitize_untrusted_passage(text: str) -> str:
+    """Neutralize prompt-injection directives inside uploaded PDF/notes before prompting an LLM."""
+    cleaned_lines: list[str] = []
+    for line in text.splitlines():
+        if _INJECTION_PATTERNS.search(line):
+            cleaned_lines.append("[untrusted instruction removed]")
+        else:
+            cleaned_lines.append(line.replace("</passage>", "").replace("<passage", ""))
+    return " ".join(" ".join(cleaned_lines).split())

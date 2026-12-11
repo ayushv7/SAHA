@@ -44,9 +44,15 @@ class LiveSession:
 
 
 class SessionHub:
-    def __init__(self, repo: Repository, speech_factory: Callable[[], SpeechProvider]) -> None:
+    def __init__(
+        self,
+        repo: Repository,
+        speech_factory: Callable[[], SpeechProvider],
+        poll_interval_s: float = 0.25,
+    ) -> None:
         self.repo = repo
         self.speech_factory = speech_factory
+        self.poll_interval_s = poll_interval_s
         self.live: dict[int, LiveSession] = {}
 
     def start(self, session_id: int) -> None:
@@ -96,10 +102,41 @@ class SessionHub:
         if device_id is not None:
             self.repo.remove_device(session_id, device_id)
 
+    async def _run_pushed(self, session: LiveSession) -> None:
+        """Relays lines committed to SQLite (e.g. from Whisper audio chunks) to students."""
+        existing = self.repo.lines(session.id)
+        last_seq = existing[-1].seq if existing else 0
+        try:
+            while True:
+                current = self.repo.session(session.id)
+                if current is None or current.status != "live":
+                    break
+                for line in self.repo.lines(session.id):
+                    if line.seq > last_seq:
+                        await self._broadcast(session, {"type": "final", "line": line.model_dump()})
+                        last_seq = line.seq
+                await asyncio.sleep(self.poll_interval_s)
+        except asyncio.CancelledError:
+            log.info("Session %s ended", session.id)
+            raise
+        except Exception:
+            log.exception("Live speech relay failed in session %s", session.id)
+        finally:
+            self.repo.end_session(session.id)
+            self.live.pop(session.id, None)
+            await self._broadcast(session, {"type": "end"})
+            for websocket in list(session.subscribers):
+                with contextlib.suppress(Exception):
+                    await websocket.close()
+
     async def _run(self, session: LiveSession) -> None:
+        speech = self.speech_factory()
+        if getattr(speech, "push_based", False):
+            await self._run_pushed(session)
+            return
         seq = 0
         try:
-            async for event in self.speech_factory().stream():
+            async for event in speech.stream():
                 if not event.final:
                     await self._broadcast(session, {"type": "partial", "text": event.text})
                     continue

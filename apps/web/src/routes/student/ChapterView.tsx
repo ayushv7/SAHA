@@ -32,10 +32,21 @@ import { NotFound } from '../NotFound';
 
 function Files({ chapter, offline }: { chapter: ChapterDetail; offline: boolean }) {
   const id = useId();
+  const ulr = chapter.ulr_summary;
+  const needsPdfCheck = Boolean(
+    ulr && (ulr.ocr_pages > 0 || ulr.uncertain_pages.length > 0 || ulr.equation_count > 0),
+  );
   return (
     <section className="section" aria-labelledby={`${id}-files`}>
       <h2 id={`${id}-files`}>Files</h2>
       {offline && <p className="field__hint">Files you have downloaded before open offline too.</p>}
+      {needsPdfCheck && (
+        <p className="field__hint">
+          Original PDF kept for comparison
+          {ulr?.ocr_pages ? ` (${ulr.ocr_pages} scanned page(s) read via local OCR)` : ''}. Check
+          equations and figures against the PDF.
+        </p>
+      )}
       <ul className="record-list">
         {chapter.files.map((file) => (
           <li key={file.id}>
@@ -62,7 +73,7 @@ function SavedState({ bundle }: { bundle: LoadedBundle }) {
   );
 }
 
-function Chapter({ bundle }: { bundle: LoadedBundle }) {
+function Chapter({ bundle, onReload }: { bundle: LoadedBundle; onReload: () => void }) {
   const { chapter, tutor, quiz, diagrams } = bundle;
   const chosenView = useSettings((s) => s.lessonMode);
   const citation = useCitation((s) => s.open);
@@ -126,7 +137,9 @@ function Chapter({ bundle }: { bundle: LoadedBundle }) {
                     <ListenView chapter={chapter} readAloudOn={supports.on('read-aloud')} />
                   )}
                   {view === 'captions' && <CaptionsView chapter={chapter} />}
-                  {view === 'concept' && <ConceptFlow chunks={chapter.chunks} terms={terms} />}
+                  {view === 'concept' && (
+                    <ConceptFlow chunks={chapter.chunks} terms={terms} chapterId={chapter.id} />
+                  )}
                   {view === 'steps' && (
                     <StepsView
                       chunks={chapter.chunks}
@@ -156,7 +169,12 @@ function Chapter({ bundle }: { bundle: LoadedBundle }) {
             node: (
               <aside aria-label="Progress, diagrams and files">
                 {supports.on('isl-slot') && <IslSlot />}
-                <DiagramsPanel chapterId={chapter.id} set={diagrams} />
+                <DiagramsPanel
+                  chapterId={chapter.id}
+                  set={diagrams}
+                  error={bundle.diagramError ?? null}
+                  onRetry={onReload}
+                />
                 <ProgressPanel chapterId={chapter.id} quiz={quiz} />
                 <Files chapter={chapter} offline={!server} />
               </aside>
@@ -183,5 +201,5 @@ export function ChapterView() {
   if (state.status === 'error') {
     return <ErrorState title="Could not load this chapter." error={state.error} onRetry={reload} />;
   }
-  return <Chapter bundle={state.data} />;
+  return <Chapter bundle={state.data} onReload={reload} />;
 }

@@ -82,6 +82,8 @@ function Quiz({
               textFeedback={supports.on('text-feedback')}
               chunkTerms={supports.on('chunked-questions') ? keyTermsFrom(quiz.questions) : null}
               revealOptions={supports.on('reveal-options')}
+              noTimer={supports.on('no-motion') || supports.on('short-quiz')}
+              checkpoints={supports.on('reveal-options')}
               resultsExtra={<WhyThisIsOn supports={supports.inContext} open />}
               chapterId={chapter.id}
               questions={questions}

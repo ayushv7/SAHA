@@ -10,7 +10,7 @@ import { Link } from 'react-router';
 import type { Chunk, Citation, QuizQuestion } from '@saha/shared';
 import { recordAttempt } from '../../lib/offline/sync';
 import { uuid } from '../../lib/offline/uuid';
-import { topicMastery } from '../../lib/quiz/mastery';
+import { reviseNext, topicMastery } from '../../lib/quiz/mastery';
 import { isCorrect } from '../../lib/quiz/scoring';
 import { useAttempts } from '../../lib/quiz/useAttempts';
 import { citeSentence } from '../../lib/tutor/sentences';
@@ -44,6 +44,10 @@ interface QuizRunnerProps {
   chunkTerms?: readonly string[] | null;
   /** Focus & sensory: answer options appear one at a time. */
   revealOptions?: boolean;
+  /** Focus & sensory: remind the learner there is no timer. */
+  noTimer?: boolean;
+  /** Focus & sensory: pause every 3 questions in longer quizzes. */
+  checkpoints?: boolean;
   chapterId: number;
   questions: QuizQuestion[];
   /** Every question in the chapter's quiz, for mastery across topics. */
@@ -58,6 +62,8 @@ export function QuizRunner({
   textFeedback = false,
   chunkTerms = null,
   revealOptions = false,
+  noTimer = false,
+  checkpoints = false,
   chapterId,
   questions,
   allQuestions,
@@ -75,6 +81,8 @@ export function QuizRunner({
   const feedback = useRef<HTMLDivElement>(null);
   const firstOption = useRef<HTMLInputElement>(null);
   const [revealed, setRevealed] = useState(revealOptions ? 1 : Number.POSITIVE_INFINITY);
+  const [showHint, setShowHint] = useState(false);
+  const [checkpointPaused, setCheckpointPaused] = useState(false);
   const level = useMotionLevel();
   const [cardScope, shakeCard] = useShake<HTMLElement>();
   const [buttonScope, shakeButton] = useShake<HTMLButtonElement>();
@@ -143,6 +151,8 @@ export function QuizRunner({
 
   if (finished) {
     const correct = results.filter(Boolean).length;
+    const mastery = topicMastery(allQuestions, attempts);
+    const recommendation = reviseNext(mastery);
     return (
       <section aria-labelledby={`${id}-done`}>
         <h2 id={`${id}-done`} tabIndex={-1} ref={heading}>
@@ -152,7 +162,13 @@ export function QuizRunner({
           Your answers are saved on this device and sync with the school server when it is
           reachable.
         </p>
-        <MasteryRings mastery={topicMastery(allQuestions, attempts)} chapterId={chapterId} />
+        {recommendation && (
+          <p className="field__hint" role="status">
+            Revision recommendation: focus next on <strong>{recommendation.topic}</strong> (page{' '}
+            {recommendation.page}).
+          </p>
+        )}
+        <MasteryRings mastery={mastery} chapterId={chapterId} />
         {resultsExtra}
         <div className="button-row">
           <button
@@ -210,9 +226,34 @@ export function QuizRunner({
   const next = () => {
     setChecked(null);
     setChosen(null);
+    setShowHint(false);
     setRevealed(revealOptions ? 1 : Number.POSITIVE_INFINITY);
-    if (index + 1 < questions.length) setIndex(index + 1);
+    if (index + 1 < questions.length) {
+      const nextIndex = index + 1;
+      setIndex(nextIndex);
+      if (checkpoints && nextIndex % 3 === 0) {
+        setCheckpointPaused(true);
+      }
+    }
   };
+
+  if (checkpointPaused) {
+    return (
+      <section aria-labelledby={`${id}-cp`} className="quiz checkpoint">
+        <h2 id={`${id}-cp`}>Checkpoint: {index} questions done</h2>
+        <p>There is no timer. Take a short pause, or continue when ready.</p>
+        <button
+          type="button"
+          className="button"
+          onClick={() => {
+            setCheckpointPaused(false);
+          }}
+        >
+          Continue quiz
+        </button>
+      </section>
+    );
+  }
 
   const citation = questionCitation(question, chunks);
   const last = index + 1 === questions.length;
@@ -229,6 +270,13 @@ export function QuizRunner({
       <p className="quiz__progress">
         Question {index + 1} of {questions.length} · {question.topic}
         {audio && ' · Audio quiz: press 1 to 4 to choose'}
+        {noTimer && ' · No timer — work at your own pace'}
+        {(question.origin === 'generated-ulr' || question.origin === 'generated-local') && (
+          <>
+            {' '}
+            <span className="badge badge--local">Generated from chapter</span>
+          </>
+        )}
       </p>
       <div className="quiz__bar" aria-hidden="true">
         <span style={{ width: `${(index / questions.length) * 100}%` }} />
@@ -337,7 +385,24 @@ export function QuizRunner({
           <button type="submit" className="button" ref={buttonScope}>
             {checked === null ? 'Check answer' : last ? 'See results' : 'Next question'}
           </button>
+          {checked === null && (
+            <button
+              type="button"
+              className="button button--secondary button--compact"
+              aria-expanded={showHint}
+              onClick={() => {
+                setShowHint(!showHint);
+              }}
+            >
+              {showHint ? 'Hide hint' : 'Show hint'}
+            </button>
+          )}
         </div>
+        {showHint && checked === null && (
+          <p className="field__hint" role="status">
+            Hint: {question.hint || `Check ${question.topic} on page ${question.page}.`}
+          </p>
+        )}
       </form>
     </section>
   );

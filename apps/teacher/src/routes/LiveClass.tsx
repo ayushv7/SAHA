@@ -6,11 +6,13 @@ import type { SessionSummary } from '@saha/shared';
 import { useToasts } from '@saha/ui/toast';
 import { api, errorMessage } from '../lib/api';
 import { classCode, joinUrl } from '../lib/joinUrl';
+import { speechOriginOf } from '@saha/ui/SpeechBadge';
 import { useAsync } from '../lib/useAsync';
 import { useMonitor } from '../lib/useMonitor';
 import { DeviceList } from '../components/DeviceList';
 import { PageHeader } from '../components/PageHeader';
 import { QrCode } from '../components/QrCode';
+import { SpeechCapture } from '../components/SpeechCapture';
 import { Empty, ErrorState, Loading } from '../components/Status';
 
 function CaptionMonitor({ lines }: { lines: { seq: number; text: string }[] }) {
@@ -87,6 +89,9 @@ function Classroom({ session }: { session: SessionSummary }) {
     health.state.status === 'success'
       ? joinUrl(session.id, health.state.data.lan_host, health.state.data.student_port)
       : null;
+  const speechOrigin = speechOriginOf(
+    health.state.status === 'success' ? health.state.data.speech : undefined,
+  );
 
   return (
     <>
@@ -94,6 +99,7 @@ function Classroom({ session }: { session: SessionSummary }) {
       <div className="classroom" ref={stage}>
         <div className="classroom__main">
           <CaptionMonitor lines={monitor.lines} />
+          <SpeechCapture sessionId={session.id} ended={ended} origin={speechOrigin} />
           {ended ? (
             <div className="status status--success" role="status">
               <p className="status__title">Class ended.</p>

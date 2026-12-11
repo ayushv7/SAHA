@@ -11,15 +11,15 @@ This is a demo build. Some capabilities are **simulated**. They are labelled in 
 
 ## The MVP journey
 
-| Step                                                                      | In this build                                                                              |
-| ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| 1. Teacher uploads a chapter (PDF + notes)                                | Real: pypdf extraction, chunking, stored in SQLite                                         |
-| 2. Teacher starts a session; live captions on a second device             | Real delivery over a LAN WebSocket, QR join and device list; **simulated speech** (script) |
-| 3. Transcript and files appear in the student's chapter view              | Real                                                                                       |
-| 4. Screen reader + TTS setup, and caption/transcript setup                | Real: Listen and Captions views, browser text to speech, persistent settings               |
-| 5. Tutor answers grounded in the chapter, with sources                    | Real BM25 retrieval and exact citations; **simulated answers** (12 pre-written)            |
-| 6. Quiz, then disconnect: lesson and quiz still work                      | Real: service worker + IndexedDB, answers queue and sync when the server is back           |
-| 7. DiagramVoice: circuit by keyboard, spoken warning for unverified label | Real navigation, speech and spatial audio; **simulated extraction** (pre-verified graph)   |
+| Step                                                                      | In this build                                                                                                                          |
+| ------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| 1. Teacher uploads a chapter (PDF + notes)                                | Real: PyMuPDF ULR extraction + local Tesseract OCR on scanned pages, chunking, SQLite (see [docs/ULR_AND_OCR.md](docs/ULR_AND_OCR.md)) |
+| 2. Teacher starts a session; live captions on a second device             | Real delivery over a LAN WebSocket, QR join and device list; **simulated speech** (script)                                             |
+| 3. Transcript and files appear in the student's chapter view              | Real                                                                                                                                   |
+| 4. Screen reader + TTS setup, and caption/transcript setup                | Real: Listen and Captions views, browser text to speech, persistent settings                                                           |
+| 5. Tutor answers grounded in the chapter, with sources                    | Real BM25 retrieval and exact citations; **simulated answers** (12 pre-written)                                                        |
+| 6. Quiz, then disconnect: lesson and quiz still work                      | Real: service worker + IndexedDB, answers queue and sync when the server is back                                                       |
+| 7. DiagramVoice: circuit by keyboard, spoken warning for unverified label | Real navigation, speech and spatial audio; **simulated extraction** (pre-verified graph)                                               |
 
 ### Student-first pathways
 
@@ -50,12 +50,13 @@ run an axe accessibility check at each step.
 
 Each hard capability sits behind an interface. The provider is chosen in `apps/server/.env`.
 
-| Capability      | This build (simulated)                                | Next, real implementations                                                                                                                                        |
-| --------------- | ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Speech to text  | `SPEECH=scripted`: `ScriptedLecture`                  | Browser Web Speech (Chrome mic); Whisper on the school server                                                                                                     |
-| Lesson tutor    | `TUTOR=cached`: `CachedAnswers` + real BM25 retrieval | `TUTOR=ollama` (`OllamaTutor`, "Local model") is implemented (see [docs/LOCAL_AI_SETUP.md](docs/LOCAL_AI_SETUP.md)); Gemini or Groq when online ("Cloud") planned |
-| Diagram reading | `DIAGRAM=preverified`: `PreVerifiedGraph`             | Gemini Vision + OCR; its labels arrive unverified until a teacher checks them                                                                                     |
-| Storage         | SQLite on the server, IndexedDB on devices (real)     | Sync of transcripts and progress between schools                                                                                                                  |
+| Capability      | Default (simulated / fixture)                         | Real implementations (configured in `apps/server/.env`)                                                                                                                       |
+| --------------- | ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Speech to text  | `SPEECH=scripted`: `ScriptedLecture`                  | `SPEECH=whisper`: `WhisperSpeechProvider` ("Local Whisper", `faster-whisper` + Silero VAD; see [docs/LOCAL_SPEECH_SETUP.md](docs/LOCAL_SPEECH_SETUP.md))                      |
+| Lesson tutor    | `TUTOR=cached`: `CachedAnswers` + real BM25 retrieval | `TUTOR=ollama`: `OllamaTutor` ("Local model", grounded generation + SQLite citations + abstention; see [docs/LOCAL_AI_SETUP.md](docs/LOCAL_AI_SETUP.md))                      |
+| Diagram reading | `DIAGRAM=preverified`: `PreVerifiedGraph`             | `DIAGRAM=ocr` (local Tesseract OCR check) & optional `DIAGRAM=gemini` (`GEMINI_API_KEY`); `< 0.80` confidence or mismatches queue for teacher review of both labels and edges |
+| ULR & OCR       | Same pipeline on all uploads                          | PyMuPDF extraction + local Tesseract OCR (`eng`/`hin`/`eng+hin`) on scanned pages only + SQLite cache (see [docs/ULR_AND_OCR.md](docs/ULR_AND_OCR.md))                        |
+| Storage         | SQLite WAL + IndexedDB + Workbox PWA (real)           | Multi-school sync planned                                                                                                                                                     |
 
 Honesty rules (SPEC.md): offline AI is cached or local only; ISL means pre-recorded clips only;
 Braille needs compatible hardware. There are no testimonials, logos or user numbers.

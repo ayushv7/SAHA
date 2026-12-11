@@ -3,11 +3,14 @@ import { motion } from 'motion/react';
 import { DURATION, EASE_OUT } from '../../lib/motion';
 import type { Chunk, Diagram } from '@saha/shared';
 import {
+  connectionStatus,
   deadEndMessage,
   describeNode,
+  diagramOverview,
+  EXACT_UNVERIFIED_WARNING,
   move,
-  neighbors,
   nodeById,
+  nodeVerificationInfo,
   positionWords,
   type Direction,
   type Point,
@@ -27,13 +30,23 @@ const KEYS: Record<string, Direction> = {
   ArrowRight: 'right',
 };
 
-const KIND_WORD = {
+const KIND_WORD: Record<Diagram['nodes'][number]['kind'], string> = {
+  battery: 'Battery',
   cell: 'Cell',
   switch: 'Switch',
   bulb: 'Bulb',
   resistor: 'Resistor',
+  ammeter: 'Ammeter',
+  voltmeter: 'Voltmeter',
+  wire: 'Wire',
   junction: 'Junction',
-} as const;
+  lens: 'Lens',
+  mirror: 'Mirror',
+  ray: 'Ray',
+  axis: 'Axis',
+  point: 'Point',
+  other: 'Component',
+};
 
 function wirePath(points: Point[]): string {
   return points.map(([x, y], i) => `${i === 0 ? 'M' : 'L'}${x} ${y}`).join(' ');
@@ -75,6 +88,7 @@ export function DiagramVoice({ zoomable = false, diagram, chunks, onExit }: Diag
   const [showDetail, setShowDetail] = useState(false);
   const [speak, setSpeak] = useState(readAloud);
   const [highContrast, setHighContrast] = useState(siteContrast === 'high');
+  const [largeLabels, setLargeLabels] = useState(zoomable);
   const [sound, setSound] = useState<DiagramSound | null>(null);
   const [zoom, setZoom] = useState<(typeof ZOOMS)[number]>(zoomable ? 2 : 1);
   const soundRef = useRef(sound);
@@ -109,6 +123,8 @@ export function DiagramVoice({ zoomable = false, diagram, chunks, onExit }: Diag
     return citeSentence(current.detail, onPage);
   }, [current, chunks]);
 
+  const connections = useMemo(() => connectionStatus(diagram, currentId), [diagram, currentId]);
+
   if (!current) return null;
 
   const go = (nextId: string, points: Point[]) => {
@@ -136,10 +152,17 @@ export function DiagramVoice({ zoomable = false, diagram, chunks, onExit }: Diag
     if (event.key === 'Home' && start) {
       event.preventDefault();
       go(start.id, [[start.x, start.y]]);
+    } else if (event.key === 'o' || event.key === 'O') {
+      event.preventDefault();
+      say(diagramOverview(diagram));
+    } else if (event.key === 'v' || event.key === 'V') {
+      event.preventDefault();
+      say(nodeVerificationInfo(diagram, current));
     } else if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
       setShowDetail(true);
-      say(`${current.label}. ${current.detail} From page ${current.page}.`);
+      const warning = current.verified ? '' : ` ${EXACT_UNVERIFIED_WARNING}`;
+      say(`${current.label}. ${current.detail} From page ${current.page}.${warning}`);
     } else if (event.key === 'Escape') {
       event.preventDefault();
       onExit();
@@ -156,8 +179,28 @@ export function DiagramVoice({ zoomable = false, diagram, chunks, onExit }: Diag
   };
 
   return (
-    <div className={highContrast ? 'diagram diagram--hc' : 'diagram'}>
+    <div
+      className={`diagram${highContrast ? ' diagram--hc' : ''}${largeLabels ? ' diagram--large-labels' : ''}`}
+    >
       <div className="diagram__toolbar" role="group" aria-label="Diagram options">
+        <button
+          type="button"
+          className="chip chip--mode"
+          onClick={() => {
+            say(diagramOverview(diagram));
+          }}
+        >
+          Overview (O)
+        </button>
+        <button
+          type="button"
+          className="chip chip--mode"
+          onClick={() => {
+            say(nodeVerificationInfo(diagram, current));
+          }}
+        >
+          Verify info (V)
+        </button>
         <button
           type="button"
           className="chip chip--mode"
@@ -186,6 +229,16 @@ export function DiagramVoice({ zoomable = false, diagram, chunks, onExit }: Diag
           }}
         >
           High-contrast diagram
+        </button>
+        <button
+          type="button"
+          className="chip chip--mode"
+          aria-pressed={largeLabels}
+          onClick={() => {
+            setLargeLabels(!largeLabels);
+          }}
+        >
+          Large labels
         </button>
         {zoomable &&
           ZOOMS.map((z) => (
@@ -235,7 +288,7 @@ export function DiagramVoice({ zoomable = false, diagram, chunks, onExit }: Diag
             return (
               <motion.path
                 key={edge.id}
-                className="wire"
+                className={edge.verified === false ? 'wire wire--unverified' : 'wire'}
                 d={wirePath([[from.x, from.y], ...edge.via, [to.x, to.y]])}
                 initial={{ pathLength: 0 }}
                 animate={{ pathLength: 1 }}
@@ -289,8 +342,8 @@ export function DiagramVoice({ zoomable = false, diagram, chunks, onExit }: Diag
         </svg>
       )}
       <p id={`${id}-help`} className="field__hint">
-        Arrow keys follow the wires. Home goes back to the cell. Enter tells you more. Escape leaves
-        the diagram.
+        Arrow keys follow wires. Home returns to the start. Enter tells you more. O gives overview,
+        V checks verification, Escape leaves the diagram.
       </p>
 
       <div className="diagram__now" id={`${id}-now`}>
@@ -300,16 +353,27 @@ export function DiagramVoice({ zoomable = false, diagram, chunks, onExit }: Diag
         <p className="diagram__label">{current.label}</p>
         {!current.verified && (
           <p className="diagram__warning">
-            Label not checked by a teacher. Check it against page {current.page} before relying on
-            it.
+            {EXACT_UNVERIFIED_WARNING} Label not checked by a teacher against page {current.page}.
           </p>
         )}
         <p>
-          Connects to:{' '}
-          {neighbors(diagram, currentId)
-            .map((n) => n.node.label)
-            .join(', ')}
+          Verified connections:{' '}
+          {connections.verified.length > 0
+            ? connections.verified
+                .map((n) =>
+                  n.edge.connection_type
+                    ? `${n.node.label} (${n.edge.connection_type})`
+                    : n.node.label,
+                )
+                .join(', ')
+            : 'None confirmed yet'}
         </p>
+        {connections.pending.length > 0 && (
+          <p className="diagram__warning">
+            Pending connections: {connections.pending.map((n) => n.node.label).join(', ')} —
+            unverified, so SAHA will not claim this link.
+          </p>
+        )}
         {showDetail && (
           <p>
             {current.detail} {citation && <CitationChip citation={citation} />}
@@ -339,7 +403,10 @@ export function DiagramVoice({ zoomable = false, diagram, chunks, onExit }: Diag
                 <th scope="row">{node.label}</th>
                 <td>{positionWords(node)}</td>
                 <td>
-                  {neighbors(diagram, node.id)
+                  {[
+                    ...connectionStatus(diagram, node.id).verified,
+                    ...connectionStatus(diagram, node.id).pending,
+                  ]
                     .map((n) => n.node.label)
                     .join(', ')}
                 </td>

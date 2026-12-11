@@ -26,12 +26,16 @@ function useApplySettings() {
   const textSize = useSettings((s) => s.textSize);
   const contrast = useSettings((s) => s.contrast);
   const spacing = useSettings((s) => s.spacing);
+  const readingWidth = useSettings((s) => s.readingWidth);
   const captionSize = useSettings((s) => s.captionSize);
   const dyslexia = useSettings((s) => s.dyslexia);
   useAppliedTheme(useSettings((s) => s.theme));
   useEffect(() => {
-    applySettings({ textSize, contrast, spacing, captionSize, dyslexia }, document.documentElement);
-  }, [textSize, contrast, spacing, captionSize, dyslexia]);
+    applySettings(
+      { textSize, contrast, spacing, readingWidth, captionSize, dyslexia },
+      document.documentElement,
+    );
+  }, [textSize, contrast, spacing, readingWidth, captionSize, dyslexia]);
 }
 
 /** After client-side navigation, move focus to the new page's heading so screen readers announce it. */
@@ -153,7 +157,10 @@ export function AppShell() {
           <OfflineBanner />
           {content}
           <footer className="site-footer">
-            <p>SAHA by Team Orbis. Works on the school network without internet.</p>
+            <p>
+              SAHA by Team Orbis. Works on the school network without internet.{' '}
+              <Link to="/accessibility">Accessibility &amp; privacy</Link>
+            </p>
           </footer>
         </div>
         <TabBar />

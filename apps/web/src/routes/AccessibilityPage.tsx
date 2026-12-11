@@ -1,0 +1,100 @@
+import { useId } from 'react';
+import { Link } from 'react-router';
+import { PageHeader } from '../components/PageHeader';
+
+/** Accessibility statement, privacy commitments, and honest operating boundaries. */
+export function AccessibilityPage() {
+  const id = useId();
+  return (
+    <div className="stack">
+      <PageHeader title="Accessibility and privacy" eyebrow="SAHA commitments">
+        <p className="lede">
+          SAHA adapts to how each learner reads, listens, and navigates without diagnosing
+          disabilities or collecting personal student accounts.
+        </p>
+      </PageHeader>
+
+      <section className="section" aria-labelledby={`${id}-wcag`}>
+        <h2 id={`${id}-wcag`}>Accessibility support (WCAG 2.2 AA target)</h2>
+        <ul>
+          <li>
+            <strong>Keyboard navigation:</strong> All routes, menus, quizzes, profile settings, and
+            DiagramVoice components operate with keyboard alone. In DiagramVoice, arrow keys follow
+            wires, <kbd>Enter</kbd> or <kbd>Space</kbd> gives details, <kbd>O</kbd> gives a full
+            overview, <kbd>V</kbd> checks verification status, and <kbd>Escape</kbd> exits.
+          </li>
+          <li>
+            <strong>Screen readers & live regions:</strong> Only finalised caption lines are
+            announced in Classroom Connect to avoid interrupting learners during partial speech.
+          </li>
+          <li>
+            <strong>Visual & reading adaptations:</strong> Font scaling, caption scaling, wide line
+            and word spacing, high contrast themes, light/dark paper modes, adjustable reading
+            width, ConceptFlow reading ruler, and VisionAdapt paragraph/diagram magnification apply
+            immediately and persist locally.
+          </li>
+          <li>
+            <strong>Motion safety:</strong> Full, Reduced, and Off motion modes respect system{' '}
+            <code>prefers-reduced-motion</code> and switch motion off by default for the Focus &amp;
+            sensory pathway.
+          </li>
+          <li>
+            <strong>Honest scope & limitations:</strong> Automated axe checks cover rendered views
+            but do not replace manual testing with physical assistive technologies. Tactile Braille
+            requires compatible external hardware, and ISL support consists only of pre-recorded
+            clips when provided.
+          </li>
+        </ul>
+      </section>
+
+      <section className="section" aria-labelledby={`${id}-privacy`}>
+        <h2 id={`${id}-privacy`}>Privacy and local data</h2>
+        <ul>
+          <li>
+            <strong>No accounts or diagnoses:</strong> Student preferences live only in this
+            device’s browser storage (<code>saha.profile</code>) and never leave as medical labels.
+          </li>
+          <li>
+            <strong>Anonymous classroom join:</strong> Devices joining Classroom Connect send only
+            short browser device hints (such as Chrome or Safari), never student names.
+          </li>
+          <li>
+            <strong>No student ranking:</strong> Teacher insights show aggregated topic mastery
+            across devices only, never per-student scores.
+          </li>
+          <li>
+            <strong>Microphone audio:</strong> Classroom speech capture requires explicit teacher
+            permission, shows active recording status with a Stop control, and discards raw audio
+            chunks after local transcription by default.
+          </li>
+        </ul>
+      </section>
+
+      <section className="section" aria-labelledby={`${id}-states`}>
+        <h2 id={`${id}-states`}>Offline, LAN, and online operating states</h2>
+        <ul>
+          <li>
+            <strong>School LAN (no internet):</strong> Live Whisper captions, ULR/OCR PDF reading,
+            local Ollama tutor answers (when enabled), teacher diagram verification, and quiz sync
+            keep working on the school server.
+          </li>
+          <li>
+            <strong>Completely disconnected device:</strong> Only chapters, verified diagrams,
+            cached answers, and quizzes already saved to this device (IndexedDB) are available; quiz
+            answers queue safely for sync later.
+          </li>
+          <li>
+            <strong>Full internet:</strong> Optional configured cloud services (such as Gemini
+            diagram analysis when enabled by a school administrator) may operate; student data is
+            never sent externally without configuration.
+          </li>
+        </ul>
+        <p>
+          <Link className="button button--secondary" to="/about">
+            How SAHA works
+          </Link>
+        </p>
+      </section>
+    </div>
+  );
+}

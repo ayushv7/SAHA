@@ -14,17 +14,26 @@ from saha_server.schemas import (
     Chunk,
     ChunkSource,
     ConnectedDevice,
+    Diagram,
     QuizAttempt,
     SessionStatus,
     SessionSummary,
     Transcript,
     TranscriptLine,
+    UlrDocument,
+    UlrSummary,
 )
 
 
 class SessionAlreadyLiveError(Exception):
     def __init__(self, session_id: int) -> None:
         super().__init__(f"Session {session_id} is already live for this chapter")
+        self.session_id = session_id
+
+
+class SessionNotLiveError(Exception):
+    def __init__(self, session_id: int) -> None:
+        super().__init__(f"Session {session_id} has already ended")
         self.session_id = session_id
 
 
@@ -42,6 +51,15 @@ class StoredFile:
     filename: str
     stored_name: str
     media_type: str
+
+
+@dataclass(frozen=True)
+class CachedPageOcr:
+    text: str
+    confidence: float
+    uncertain: bool
+    uncertainty_reason: str | None
+    blocks_json: str
 
 
 def now_iso() -> str:
@@ -71,6 +89,7 @@ class Repository:
         pdf_sha256: str,
         files: list[NewFile],
         chunks: list[tuple[ChunkSource, TextChunk]],
+        ulr: UlrDocument | None = None,
     ) -> int:
         with self.db.connect() as conn:
             cursor = conn.execute(
@@ -97,6 +116,21 @@ class Repository:
                     for position, (source, chunk) in enumerate(chunks)
                 ],
             )
+            if ulr is not None:
+                stored_ulr = ulr.model_copy(update={"chapter_id": chapter_id})
+                summary_json = stored_ulr.summary().model_dump_json()
+                conn.execute(
+                    "INSERT INTO chapter_ulr"
+                    " (chapter_id, schema_version, ulr_json, summary_json, created_at)"
+                    " VALUES (?, ?, ?, ?, ?)",
+                    (
+                        chapter_id,
+                        stored_ulr.schema_version,
+                        stored_ulr.model_dump_json(),
+                        summary_json,
+                        now_iso(),
+                    ),
+                )
         return chapter_id
 
     def list_chapters(self) -> list[ChapterSummary]:
@@ -128,11 +162,16 @@ class Repository:
             transcripts = [
                 Transcript(session=_session(s), lines=self._lines(conn, s["id"])) for s in sessions
             ]
+            ulr_row = conn.execute(
+                "SELECT summary_json FROM chapter_ulr WHERE chapter_id = ?", (chapter_id,)
+            ).fetchone()
+        ulr_summary = UlrSummary.model_validate_json(ulr_row["summary_json"]) if ulr_row else None
         return ChapterDetail(
             **dict(chapter),
             files=[ChapterFile(**dict(f), url=f"/files/{f['id']}") for f in files],
             chunks=[Chunk(**dict(c)) for c in chunks],
             transcripts=transcripts,
+            ulr_summary=ulr_summary,
         )
 
     def pdf_fingerprint(self, chapter_id: int) -> tuple[bool, str | None]:
@@ -225,6 +264,59 @@ class Repository:
                 " VALUES (?, ?, ?, ?)",
                 (session_id, line.seq, line.text, line.offset_ms),
             )
+
+    def append_lines(
+        self, session_id: int, entries: list[tuple[str, int]]
+    ) -> list[TranscriptLine] | None:
+        """Atomically assigns sequential seq numbers and monotonic offsets for live captions."""
+        if not entries:
+            session = self.session(session_id)
+            if session is None:
+                return None
+            if session.status != "live":
+                raise SessionNotLiveError(session_id)
+            return []
+        conn = sqlite3.connect(self.db.path, timeout=5.0, isolation_level=None)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys = ON")
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute("SELECT status FROM sessions WHERE id = ?", (session_id,)).fetchone()
+            if row is None:
+                conn.execute("ROLLBACK")
+                return None
+            if row["status"] != "live":
+                conn.execute("ROLLBACK")
+                raise SessionNotLiveError(session_id)
+            (last_seq, last_offset) = conn.execute(
+                "SELECT COALESCE(MAX(seq), 0), COALESCE(MAX(offset_ms), 0)"
+                " FROM transcript_lines WHERE session_id = ?",
+                (session_id,),
+            ).fetchone()
+            seq = int(last_seq)
+            prev_offset = int(last_offset)
+            inserted: list[TranscriptLine] = []
+            for raw_text, offset_ms in entries:
+                text = " ".join(raw_text.split()).strip()
+                if not text:
+                    continue
+                seq += 1
+                safe_offset = max(0, offset_ms, prev_offset)
+                prev_offset = safe_offset
+                conn.execute(
+                    "INSERT INTO transcript_lines (session_id, seq, text, offset_ms)"
+                    " VALUES (?, ?, ?, ?)",
+                    (session_id, seq, text, safe_offset),
+                )
+                inserted.append(TranscriptLine(seq=seq, text=text, offset_ms=safe_offset))
+            conn.execute("COMMIT")
+            return inserted
+        except BaseException:
+            if conn.in_transaction:
+                conn.execute("ROLLBACK")
+            raise
+        finally:
+            conn.close()
 
     def lines(self, session_id: int) -> list[TranscriptLine]:
         with self.db.connect() as conn:
@@ -392,6 +484,67 @@ class Repository:
                 (pdf_sha256, diagram_id, node_id, label, label_short, now_iso()),
             )
 
+    def verified_edges(
+        self, pdf_sha256: str | None
+    ) -> dict[tuple[str, str], tuple[str | None, bool]]:
+        """(diagram id, edge id) -> (connection_type, verified) for teacher-checked edges."""
+        if not pdf_sha256:
+            return {}
+        with self.db.connect() as conn:
+            rows = conn.execute(
+                "SELECT diagram_id, edge_id, connection_type, verified FROM diagram_edges"
+                " WHERE pdf_sha256 = ?",
+                (pdf_sha256,),
+            ).fetchall()
+        return {
+            (r["diagram_id"], r["edge_id"]): (r["connection_type"], bool(r["verified"]))
+            for r in rows
+        }
+
+    def verify_edge(
+        self,
+        pdf_sha256: str,
+        diagram_id: str,
+        edge_id: str,
+        connection_type: str | None,
+        verified: bool = True,
+    ) -> None:
+        with self.db.connect() as conn:
+            conn.execute(
+                "INSERT OR REPLACE INTO diagram_edges"
+                " (pdf_sha256, diagram_id, edge_id, connection_type, verified, verified_at)"
+                " VALUES (?, ?, ?, ?, ?, ?)",
+                (
+                    pdf_sha256,
+                    diagram_id,
+                    edge_id,
+                    connection_type,
+                    1 if verified else 0,
+                    now_iso(),
+                ),
+            )
+
+    def save_extracted_diagrams(self, pdf_sha256: str, diagrams: list[Diagram]) -> None:
+        with self.db.connect() as conn:
+            for diagram in diagrams:
+                conn.execute(
+                    "INSERT OR REPLACE INTO chapter_diagrams"
+                    " (pdf_sha256, diagram_id, diagram_json, created_at)"
+                    " VALUES (?, ?, ?, ?)",
+                    (pdf_sha256, diagram.id, diagram.model_dump_json(), now_iso()),
+                )
+
+    def extracted_diagrams(self, pdf_sha256: str | None) -> list[Diagram]:
+        if not pdf_sha256:
+            return []
+        with self.db.connect() as conn:
+            rows = conn.execute(
+                "SELECT diagram_json FROM chapter_diagrams"
+                " WHERE pdf_sha256 = ? ORDER BY diagram_id",
+                (pdf_sha256,),
+            ).fetchall()
+        return [Diagram.model_validate_json(row["diagram_json"]) for row in rows]
+
     # ---- class insights (aggregate only) ----
 
     def answers_by_question(self, chapter_id: int) -> dict[str, tuple[int, int]]:
@@ -464,3 +617,88 @@ class Repository:
     def remove_login(self, token_hash: str) -> None:
         with self.db.connect() as conn:
             conn.execute("DELETE FROM teacher_sessions WHERE token_hash = ?", (token_hash,))
+
+    # ---- ULR metadata and OCR cache ----
+
+    def save_chapter_ulr(self, chapter_id: int, ulr: UlrDocument) -> None:
+        stored = ulr.model_copy(update={"chapter_id": chapter_id})
+        summary_json = stored.summary().model_dump_json()
+        with self.db.connect() as conn:
+            conn.execute(
+                "INSERT INTO chapter_ulr"
+                " (chapter_id, schema_version, ulr_json, summary_json, created_at)"
+                " VALUES (?, ?, ?, ?, ?)"
+                " ON CONFLICT(chapter_id) DO UPDATE SET"
+                " schema_version = excluded.schema_version,"
+                " ulr_json = excluded.ulr_json,"
+                " summary_json = excluded.summary_json,"
+                " created_at = excluded.created_at",
+                (
+                    chapter_id,
+                    stored.schema_version,
+                    stored.model_dump_json(),
+                    summary_json,
+                    now_iso(),
+                ),
+            )
+
+    def chapter_ulr(self, chapter_id: int) -> UlrDocument | None:
+        with self.db.connect() as conn:
+            row = conn.execute(
+                "SELECT ulr_json FROM chapter_ulr WHERE chapter_id = ?", (chapter_id,)
+            ).fetchone()
+        if row is None:
+            return None
+        return UlrDocument.model_validate_json(row["ulr_json"])
+
+    def get_ocr_cache(self, cache_key: str) -> CachedPageOcr | None:
+        with self.db.connect() as conn:
+            row = conn.execute(
+                "SELECT text, confidence, uncertain, uncertainty_reason, blocks_json"
+                " FROM page_ocr_cache WHERE cache_key = ?",
+                (cache_key,),
+            ).fetchone()
+        if row is None:
+            return None
+        return CachedPageOcr(
+            text=row["text"],
+            confidence=float(row["confidence"]),
+            uncertain=bool(row["uncertain"]),
+            uncertainty_reason=row["uncertainty_reason"],
+            blocks_json=row["blocks_json"],
+        )
+
+    def put_ocr_cache(
+        self,
+        cache_key: str,
+        page_sha256: str,
+        ocr_language: str,
+        dpi: int,
+        entry: CachedPageOcr,
+    ) -> None:
+        with self.db.connect() as conn:
+            conn.execute(
+                "INSERT INTO page_ocr_cache"
+                " (cache_key, page_sha256, ocr_language, dpi, text, confidence,"
+                "  uncertain, uncertainty_reason, blocks_json, created_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                " ON CONFLICT(cache_key) DO UPDATE SET"
+                " text = excluded.text,"
+                " confidence = excluded.confidence,"
+                " uncertain = excluded.uncertain,"
+                " uncertainty_reason = excluded.uncertainty_reason,"
+                " blocks_json = excluded.blocks_json,"
+                " created_at = excluded.created_at",
+                (
+                    cache_key,
+                    page_sha256,
+                    ocr_language,
+                    dpi,
+                    entry.text,
+                    entry.confidence,
+                    1 if entry.uncertain else 0,
+                    entry.uncertainty_reason,
+                    entry.blocks_json,
+                    now_iso(),
+                ),
+            )

@@ -21,6 +21,7 @@ function ChapterInsightsView({ chapter }: { chapter: ChapterSummary }) {
     return <ErrorState title="Could not load insights." error={state.error} onRetry={reload} />;
   }
   const { answers, topics } = state.data;
+  const weakTopics = topics.filter((t) => t.answers > 0 && t.correct / t.answers < 0.7);
   if (answers === 0) {
     return (
       <Empty title="No quiz answers for this chapter yet." icon={BarChart3}>
@@ -34,6 +35,11 @@ function ChapterInsightsView({ chapter }: { chapter: ChapterSummary }) {
       <p>
         From <CountUp value={answers} level={level} /> answers, all devices together.
       </p>
+      {weakTopics.length > 0 && (
+        <p className="field__hint" role="status">
+          Class revision suggestion: revisit {weakTopics.map((t) => t.topic).join(', ')}.
+        </p>
+      )}
       <ul className="insight-bars">
         {topics.map((t) => {
           const percent = t.answers ? Math.round((t.correct / t.answers) * 100) : 0;

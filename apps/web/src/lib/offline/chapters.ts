@@ -1,31 +1,62 @@
-import type { ChapterSummary } from '@saha/shared';
+import type { ChapterSummary, DiagramSet, Quiz, TutorPack } from '@saha/shared';
 import { api, ApiRequestError } from '../api';
 import { database, type ChapterBundle } from './db';
 
 export interface LoadedBundle extends ChapterBundle {
   /** network: fresh from the school server; device: the copy saved on this device. */
   from: 'network' | 'device';
+  /** Non-null when an optional sub-resource failed while the chapter itself still loaded. */
+  diagramError?: string | null;
+  tutorError?: string | null;
+  quizError?: string | null;
 }
 
-/** Server first (saving a fresh copy on the device), falling back to the saved copy offline. */
-export async function loadChapterBundle(id: number, signal?: AbortSignal): Promise<LoadedBundle> {
-  try {
-    const [chapter, tutor, quiz, diagrams] = await Promise.all([
-      api.chapter(id, signal),
-      api.tutorPack(id, signal),
-      api.quiz(id, signal),
-      api.diagrams(id, signal),
-    ]);
-    const bundle: ChapterBundle = {
-      chapter,
-      tutor,
-      quiz,
-      diagrams,
-      savedAt: new Date().toISOString(),
+function verifiedOnlyCachedDiagrams(saved: ChapterBundle | undefined): DiagramSet {
+  const savedDiagrams = saved?.diagrams;
+  if (!savedDiagrams) {
+    return {
+      extractor: { kind: 'diagram', name: 'Diagram service unavailable', simulated: false },
+      diagrams: [],
     };
-    await (await database()).put('chapters', bundle);
-    return { ...bundle, from: 'network' };
-  } catch (error) {
+  }
+  const verifiedOnly = savedDiagrams.diagrams
+    .filter((d) => d.nodes.every((n) => n.verified) && d.edges.every((e) => e.verified !== false))
+    .map((d) => ({ ...d, origin: 'cached-verified' as const }));
+  return {
+    extractor: savedDiagrams.extractor,
+    diagrams: verifiedOnly,
+  };
+}
+
+function errorDetail(reason: unknown, fallback: string): string {
+  if (reason instanceof Error && reason.message) return reason.message;
+  return fallback;
+}
+
+/**
+ * Server first (saving fresh slices on the device), isolating optional sub-resource failures
+ * (diagrams / tutor / quiz) so one broken endpoint does not block reading the whole chapter.
+ */
+type Settled<T> = { status: 'fulfilled'; value: T } | { status: 'rejected'; reason: unknown };
+
+async function settle<T>(promise: Promise<T>): Promise<Settled<T>> {
+  try {
+    return { status: 'fulfilled', value: await promise };
+  } catch (reason: unknown) {
+    return { status: 'rejected', reason };
+  }
+}
+
+export async function loadChapterBundle(id: number, signal?: AbortSignal): Promise<LoadedBundle> {
+  const [chapterRes, tutorRes, quizRes, diagramsRes] = await Promise.all([
+    settle(api.chapter(id, signal)),
+    settle(api.tutorPack(id, signal)),
+    settle(api.quiz(id, signal)),
+    settle(api.diagrams(id, signal)),
+  ]);
+
+  if (chapterRes.status === 'rejected') {
+    const error = chapterRes.reason;
     if (!(error instanceof ApiRequestError && error.offline)) throw error;
     const saved = await (await database()).get('chapters', id);
     if (!saved) {
@@ -35,12 +66,80 @@ export async function loadChapterBundle(id: number, signal?: AbortSignal): Promi
       );
     }
     // Copies saved before diagrams existed (P4) have none; the rest still works offline.
-    const diagrams = (saved as Partial<ChapterBundle>).diagrams ?? {
+    const savedDiagrams = (saved as Partial<ChapterBundle>).diagrams ?? {
       extractor: { kind: 'diagram', name: 'Pre-verified graph', simulated: true },
       diagrams: [],
     };
-    return { ...saved, diagrams, from: 'device' };
+    const diagrams: DiagramSet = {
+      ...savedDiagrams,
+      diagrams: savedDiagrams.diagrams.map((d) => {
+        const allVerified =
+          d.nodes.every((n) => n.verified) && d.edges.every((e) => e.verified !== false);
+        return allVerified ? { ...d, origin: 'cached-verified' as const } : d;
+      }),
+    };
+    return {
+      ...saved,
+      diagrams,
+      from: 'device',
+      diagramError: null,
+      tutorError: null,
+      quizError: null,
+    };
   }
+
+  const chapter = chapterRes.value;
+  const db = await database();
+  const saved = await db.get('chapters', id).catch(() => undefined);
+
+  const tutor: TutorPack =
+    tutorRes.status === 'fulfilled'
+      ? tutorRes.value
+      : (saved?.tutor ?? {
+          provider: { kind: 'tutor', name: 'Cached answers', simulated: true },
+          answers: [],
+        });
+  const tutorError =
+    tutorRes.status === 'rejected'
+      ? errorDetail(tutorRes.reason, 'Tutor pack could not be loaded.')
+      : null;
+
+  const quiz: Quiz =
+    quizRes.status === 'fulfilled' ? quizRes.value : (saved?.quiz ?? { questions: [] });
+  const quizError =
+    quizRes.status === 'rejected'
+      ? errorDetail(quizRes.reason, 'Practice quiz could not be loaded.')
+      : null;
+
+  const diagrams: DiagramSet =
+    diagramsRes.status === 'fulfilled' ? diagramsRes.value : verifiedOnlyCachedDiagrams(saved);
+  const diagramError =
+    diagramsRes.status === 'rejected'
+      ? errorDetail(diagramsRes.reason, 'Diagrams could not be loaded.')
+      : null;
+
+  const bundleToCache: ChapterBundle = {
+    chapter,
+    tutor: tutorRes.status === 'fulfilled' ? tutorRes.value : tutor,
+    quiz: quizRes.status === 'fulfilled' ? quizRes.value : quiz,
+    // Keep prior full offline cache intact if server diagram fetch returned an error.
+    diagrams:
+      diagramsRes.status === 'fulfilled' ? diagramsRes.value : (saved?.diagrams ?? diagrams),
+    savedAt: new Date().toISOString(),
+  };
+  await db.put('chapters', bundleToCache);
+
+  return {
+    chapter,
+    tutor,
+    quiz,
+    diagrams,
+    savedAt: bundleToCache.savedAt,
+    from: 'network',
+    diagramError,
+    tutorError,
+    quizError,
+  };
 }
 
 export interface ChapterList {

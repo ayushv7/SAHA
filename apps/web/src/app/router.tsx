@@ -3,6 +3,7 @@ import { AppShell } from './AppShell';
 import { RouteError } from './RouteError';
 import { Home } from '../routes/Home';
 import { About } from '../routes/About';
+import { AccessibilityPage } from '../routes/AccessibilityPage';
 import { NotFound } from '../routes/NotFound';
 import { ProfilePage } from '../routes/ProfilePage';
 import { ProgressPage } from '../routes/ProgressPage';
@@ -31,6 +32,7 @@ export const routes = [
         children: [
           { index: true, element: <Home /> },
           { path: 'about', element: <About /> },
+          { path: 'accessibility', element: <AccessibilityPage /> },
           { path: 'classroom', element: <JoinClass /> },
           { path: 'classroom/:sessionId', element: <LiveCaptions /> },
           { path: 'learn', element: <StudentHome /> },

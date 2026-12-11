@@ -121,4 +121,37 @@ describe('offline quiz', () => {
     ).toBeInTheDocument();
     await expectNoAxeViolations();
   });
+
+  it('shows hints, generated question origin, focus no-timer note, and revision advice', async () => {
+    const generatedQuiz = {
+      questions: [
+        {
+          id: 'gen-1',
+          topic: 'Current',
+          page: 1,
+          prompt: 'Which relation holds on page 1?',
+          options: ['I = Q / t', 'I = Q * t', 'I = Q + t', 'I = Q - t'],
+          answer_index: 0,
+          explanation: 'Page 1 states the relation: I = Q / t.',
+          hint: 'Look at how charge and time relate on page 1.',
+          origin: 'generated-ulr',
+        },
+      ],
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        fakeFetch({
+          '/api/chapters/1': realChapter,
+          '/api/chapters/1/quiz': generatedQuiz,
+        }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderAt('/learn/1/quiz');
+    expect(await screen.findByText('Generated from chapter')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Show hint' }));
+    expect(screen.getByText(/Hint: Look at how charge and time relate/)).toBeInTheDocument();
+    await expectNoAxeViolations();
+  });
 });

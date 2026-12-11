@@ -1,4 +1,5 @@
 import type {
+  AudioChunkResponse,
   AuthStatus,
   ChapterDetail,
   ChapterFile,
@@ -10,6 +11,7 @@ import type {
   SessionSummary,
   TeacherHealth,
   TranscriptLine,
+  UploadJobStatus,
 } from '@saha/shared';
 
 export class ApiError extends Error {
@@ -102,6 +104,20 @@ export const api = {
       body: form,
     });
   },
+  uploadAudio: (
+    sessionId: number,
+    audio: Blob,
+    options: { offsetMs?: number; retainAudio?: boolean; filename?: string } = {},
+  ) => {
+    const form = new FormData();
+    form.set('audio', audio, options.filename ?? 'chunk.wav');
+    if (options.offsetMs !== undefined) form.set('offset_ms', String(options.offsetMs));
+    form.set('retain_audio', String(Boolean(options.retainAudio)));
+    return request<AudioChunkResponse>(`/api/teacher/sessions/${sessionId}/audio`, {
+      method: 'POST',
+      body: form,
+    });
+  },
   reviewQueue: (signal?: AbortSignal) =>
     request<ReviewItem[]>('/api/teacher/diagrams/review', opt(signal)),
   verifyLabel: (item: ReviewItem, label: string, labelShort: string) =>
@@ -109,17 +125,51 @@ export const api = {
       `/api/teacher/diagrams/${item.chapter_id}/${item.diagram_id}/${item.node_id}/verify`,
       json('POST', { label, label_short: labelShort }),
     ),
+  verifyEdge: (item: ReviewItem, connectionType: string | null) =>
+    request<ReviewItem>(
+      `/api/teacher/diagrams/${item.chapter_id}/${item.diagram_id}/edges/${item.edge_id ?? item.node_id}/verify`,
+      json('POST', { connection_type: connectionType, verified: true }),
+    ),
   insights: (chapterId: number, signal?: AbortSignal) =>
     request<ChapterInsights>(`/api/teacher/insights/${chapterId}`, opt(signal)),
+  uploadJob: (jobId: string, signal?: AbortSignal) =>
+    request<UploadJobStatus>(`/api/teacher/chapters/jobs/${jobId}`, opt(signal)),
 };
+
+function waitMs(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
+async function pollUploadJob(
+  initial: UploadJobStatus,
+  onStatus?: (job: UploadJobStatus) => void,
+): Promise<ChapterDetail> {
+  let job = initial;
+  onStatus?.(job);
+  while (job.status === 'queued' || job.status === 'processing') {
+    await waitMs(250);
+    job = await api.uploadJob(job.job_id);
+    onStatus?.(job);
+  }
+  if (job.status === 'error') {
+    throw new ApiError(job.error ?? 'Processing the chapter failed.', 422);
+  }
+  if (!job.chapter) {
+    throw new ApiError('Upload finished without chapter details.', 500);
+  }
+  return job.chapter;
+}
 
 /**
  * Uploads a chapter with progress (fetch cannot report upload progress, so this uses XHR).
- * `onProgress` gets 0–1 while bytes are sent; the server then reads the PDF.
+ * `onProgress` gets 0–1 while bytes are sent; when the server returns 202 it polls page/OCR progress.
  */
 export function uploadChapter(
   form: FormData,
   onProgress: (fraction: number) => void,
+  onStatus?: (job: UploadJobStatus) => void,
 ): Promise<ChapterDetail> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
@@ -136,6 +186,10 @@ export function uploadChapter(
         body = JSON.parse(xhr.responseText);
       } catch {
         body = null;
+      }
+      if (xhr.status === 202 && body !== null && typeof body === 'object' && 'job_id' in body) {
+        void pollUploadJob(body as UploadJobStatus, onStatus).then(resolve, reject);
+        return;
       }
       if (xhr.status >= 200 && xhr.status < 300) resolve(body as ChapterDetail);
       else reject(new ApiError(detailOf(body, `The server answered ${xhr.status}.`), xhr.status));

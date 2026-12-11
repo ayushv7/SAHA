@@ -8,6 +8,7 @@ import type { ThemeSetting } from '@saha/ui/theme';
 export type TextSize = 'standard' | 'large' | 'x-large';
 export type Contrast = 'standard' | 'high';
 export type Spacing = 'standard' | 'wide';
+export type ReadingWidth = 'narrow' | 'standard' | 'wide';
 export type CaptionSize = 'standard' | 'large' | 'x-large';
 export type LessonMode = 'listen' | 'captions' | 'concept' | 'steps';
 
@@ -22,6 +23,7 @@ export interface LearnerProfile {
   textSize: TextSize;
   contrast: Contrast;
   spacing: Spacing;
+  readingWidth: ReadingWidth;
   captionSize: CaptionSize;
   /** Dyslexia-friendly display: wider spacing, shorter lines, no ruled lines. */
   dyslexia: boolean;
@@ -45,7 +47,7 @@ export type Settings = LearnerProfile;
 
 export type DisplaySettings = Pick<
   LearnerProfile,
-  'textSize' | 'contrast' | 'spacing' | 'captionSize' | 'dyslexia'
+  'textSize' | 'contrast' | 'spacing' | 'readingWidth' | 'captionSize' | 'dyslexia'
 >;
 
 interface ProfileStore extends LearnerProfile {
@@ -63,6 +65,7 @@ export const defaultProfile: LearnerProfile = {
   textSize: 'standard',
   contrast: 'standard',
   spacing: 'standard',
+  readingWidth: 'standard',
   captionSize: 'standard',
   dyslexia: false,
   readAloud: false,
@@ -127,6 +130,7 @@ export function applySettings(settings: DisplaySettings, root: HTMLElement): voi
   root.dataset.textSize = settings.textSize;
   root.dataset.contrast = settings.contrast;
   root.dataset.spacing = settings.spacing;
+  root.dataset.readingWidth = settings.readingWidth;
   root.dataset.captionSize = settings.captionSize;
   root.dataset.dyslexia = String(settings.dyslexia);
 }

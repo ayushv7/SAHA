@@ -6,6 +6,11 @@ x-saha: &saha
   image: saha:local
   environment:
     SPEECH: ${SPEECH:-scripted}
+    WHISPER_MODEL: ${WHISPER_MODEL:-small}
+    WHISPER_DEVICE: ${WHISPER_DEVICE:-cpu}
+    WHISPER_COMPUTE_TYPE: ${WHISPER_COMPUTE_TYPE:-int8}
+    WHISPER_LANGUAGE: ${WHISPER_LANGUAGE:-en}
+    WHISPER_LOCAL_FILES_ONLY: ${WHISPER_LOCAL_FILES_ONLY:-true}
     TUTOR: ${TUTOR:-cached}
     OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
     OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:3b}

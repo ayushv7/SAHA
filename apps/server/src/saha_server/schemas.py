@@ -4,6 +4,10 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
+from saha_server.ulr import UlrDocument, UlrSummary
+
+__all__ = ["UlrDocument", "UlrSummary"]
+
 ProviderKind = Literal["speech", "tutor", "diagram"]
 ChapterFileKind = Literal["pdf", "notes", "shared"]
 ChunkSource = Literal["pdf", "notes", "transcript"]
@@ -73,6 +77,7 @@ class ChapterDetail(ChapterSummary):
     files: list[ChapterFile]
     chunks: list[Chunk]
     transcripts: list[Transcript]
+    ulr_summary: UlrSummary | None = None
 
 
 class StartSessionRequest(BaseModel):
@@ -106,6 +111,8 @@ class TutorAskRequest(BaseModel):
     mode: AnswerMode = "standard"
     # Optional hint of passage IDs retrieved in the browser. Always validated against DB chunks.
     passage_ids: list[int] | None = Field(default=None, max_length=10)
+    diagram_id: str | None = Field(default=None, max_length=100)
+    follow_up_context: str | None = Field(default=None, max_length=500)
 
     @field_validator("question")
     @classmethod
@@ -164,6 +171,8 @@ class QuizQuestion(BaseModel):
     options: list[str]
     answer_index: int
     explanation: str
+    hint: str | None = None
+    origin: Literal["verified-fixture", "generated-ulr", "generated-local"] | None = None
 
 
 class Quiz(BaseModel):
@@ -192,7 +201,28 @@ class SyncResult(BaseModel):
     rejected: list[RejectedAttempt]
 
 
-DiagramNodeKind = Literal["cell", "switch", "bulb", "resistor", "junction"]
+DiagramNodeKind = Literal[
+    "battery",
+    "cell",
+    "resistor",
+    "ammeter",
+    "voltmeter",
+    "wire",
+    "junction",
+    "switch",
+    "bulb",
+    "lens",
+    "mirror",
+    "ray",
+    "axis",
+    "point",
+    "other",
+]
+VerificationState = Literal["model-proposed", "ocr-checked", "teacher-verified", "cached-verified"]
+DiagramDomain = Literal["circuit", "optics", "graph"]
+DiagramOrigin = Literal[
+    "preverified", "model-proposed", "ocr-checked", "teacher-verified", "cached-verified"
+]
 
 
 class DiagramNode(BaseModel):
@@ -208,6 +238,9 @@ class DiagramNode(BaseModel):
     verified: bool
     page: int
     detail: str
+    ocr_text: str | None = None
+    confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+    verification_state: VerificationState | None = None
 
 
 class DiagramEdge(BaseModel):
@@ -216,6 +249,11 @@ class DiagramEdge(BaseModel):
     target: str
     # Bend points of the wire, for drawing and for animating focus along it.
     via: list[tuple[float, float]] = []
+    connection_type: str | None = None
+    direction: str | None = None
+    confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+    verified: bool = True
+    verification_state: VerificationState | None = None
 
 
 class Diagram(BaseModel):
@@ -225,6 +263,8 @@ class Diagram(BaseModel):
     summary: str
     nodes: list[DiagramNode]
     edges: list[DiagramEdge]
+    domain: DiagramDomain = "circuit"
+    origin: DiagramOrigin = "preverified"
 
 
 class DiagramSet(BaseModel):
@@ -239,6 +279,12 @@ class TeacherHealth(BaseModel):
     lan_host: str
     student_port: int
     pin_set: bool
+    speech: ProviderStatus | None = None
+
+
+class AudioChunkResponse(BaseModel):
+    lines: list[TranscriptLine]
+    retained: bool = False
 
 
 class AuthStatus(BaseModel):
@@ -263,7 +309,7 @@ class CorrectLineRequest(BaseModel):
 
 
 class ReviewItem(BaseModel):
-    """A diagram label nobody has checked yet."""
+    """A diagram label or connection edge nobody has checked yet."""
 
     chapter_id: int
     chapter_title: str
@@ -274,11 +320,22 @@ class ReviewItem(BaseModel):
     label_short: str
     page: int
     detail: str
+    item_kind: Literal["node", "edge"] = "node"
+    edge_id: str | None = None
+    connection_type: str | None = None
+    confidence: float | None = None
+    ocr_text: str | None = None
+    reason: str | None = None
 
 
 class VerifyLabelRequest(BaseModel):
     label: str = Field(min_length=1, max_length=120)
     label_short: str = Field(max_length=40)
+
+
+class VerifyEdgeRequest(BaseModel):
+    connection_type: str | None = Field(default=None, max_length=60)
+    verified: bool = True
 
 
 class TopicInsight(BaseModel):
@@ -294,6 +351,19 @@ class ChapterInsights(BaseModel):
     chapter_title: str
     answers: int
     topics: list[TopicInsight]
+
+
+class UploadJobStatus(BaseModel):
+    job_id: str
+    status: Literal["queued", "processing", "done", "error"]
+    stage: Literal["queued", "reading", "ocr", "structuring", "saving", "done", "error"]
+    current_page: int = 0
+    total_pages: int = 0
+    ocr_pages: int = 0
+    message: str = ""
+    chapter_id: int | None = None
+    chapter: ChapterDetail | None = None
+    error: str | None = None
 
 
 class Overview(BaseModel):

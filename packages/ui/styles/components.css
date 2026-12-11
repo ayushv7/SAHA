@@ -992,6 +992,21 @@ mark.spoken {
   stroke: var(--teal);
   stroke-width: 1.6;
 }
+.wire--unverified {
+  stroke: var(--orange);
+  stroke-dasharray: 2.2 1.4;
+}
+.symbol__letter {
+  font-family: var(--font-body);
+  font-size: 5px;
+  font-weight: 700;
+  fill: var(--ink);
+  stroke: none;
+}
+.diagram--large-labels .part__label {
+  font-size: 6px;
+  font-weight: 700;
+}
 .symbol {
   stroke: var(--ink);
   stroke-width: 0.9;

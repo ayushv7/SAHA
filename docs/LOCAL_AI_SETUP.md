@@ -1,40 +1,37 @@
-# Local AI Tutor Setup (Ollama)
+# Local AI, Speech, OCR, and Diagram Setup Guide
 
-SAHA supports a real local LLM tutor on the school server via [Ollama](https://ollama.com/), behind the `TutorProvider` interface (`TUTOR=ollama`).
-
-- **Default (`TUTOR=cached`)**: Uses pre-written demo answers (`CachedAnswers`, `simulated=True`) for tests and demo mode.
-- **Local LLM (`TUTOR=ollama`)**: Uses `OllamaTutor` (`simulated=False`), which calls Ollama's native `/api/chat` and `/api/tags` endpoints on the school server and labels answers as **Local model**.
-
-SAHA **never** falls back to an external cloud model. Cached answers are only used when the student is offline (via browser MiniSearch and IndexedDB) or when local generation is unavailable and a grounded cached answer exists for the chapter.
+SAHA is an offline-first, school-LAN platform. Real AI components run behind provider interfaces in `apps/server/.env` without ever hardcoding API keys or auto-sending student data to external clouds.
 
 ---
 
-## 1. Install Ollama and pull a model
+## 1. Local LLM Tutor (`TUTOR=ollama`)
 
-Install Ollama on the school server machine (or host machine running Docker), start the Ollama service, and pull a small instruction-following model that supports structured JSON outputs:
+- **Default (`TUTOR=cached`)**: Pre-written demo answers (`CachedAnswers`, `simulated=True`) plus local BM25 retrieval.
+- **Local model (`TUTOR=ollama`)**: Real local inference via `OllamaTutor` (`simulated=False`), labelled **Local model**.
 
-```sh
-# Example lightweight model suitable for school hardware
-ollama pull qwen2.5:3b
-```
+### Install, select a model, start & stop Ollama
 
-Verify Ollama is listening locally:
+1. Install Ollama from [ollama.com](https://ollama.com/) on the school server machine (or run `systemctl start ollama` on Linux).
+2. Preferred lightweight instruction model (or `qwen3.5:4b` / `qwen2.5:3b` depending on RAM):
 
-```sh
-curl http://127.0.0.1:11434/api/tags
-```
+   ```sh
+   ollama pull qwen2.5:3b
+   ollama list
+   ```
 
----
+3. Start / stop / check health:
 
-## 2. Configure environment variables
+   ```sh
+   # Start server (if not managed by systemd)
+   ollama serve
 
-Copy the example environment file if you have not already:
+   # Check health and installed tags
+   curl http://127.0.0.1:11434/api/tags
+   ```
 
-```sh
-cp apps/server/.env.example apps/server/.env
-```
+4. Model cache location on Linux: `/usr/share/ollama/.ollama/models` (when running as the `ollama` service user) or `~/.ollama/models` (when running under your user account).
 
-Set `TUTOR=ollama` and the Ollama options in `apps/server/.env`:
+### Environment configuration (`apps/server/.env`)
 
 ```env
 TUTOR=ollama
@@ -45,70 +42,68 @@ OLLAMA_TIMEOUT_SECONDS=30
 OLLAMA_KEEP_ALIVE=5m
 ```
 
-### Configuration reference
+Student browsers **never** talk directly to port `11434`. All requests go:
 
-| Variable                 | Default                  | Meaning                                                             |
-| ------------------------ | ------------------------ | ------------------------------------------------------------------- |
-| `TUTOR`                  | `cached`                 | `cached` (simulated demo fixtures) or `ollama` (real local LLM)     |
-| `OLLAMA_BASE_URL`        | `http://127.0.0.1:11434` | Base URL of the local Ollama server (`http://` or `https://`)       |
-| `OLLAMA_MODEL`           | `qwen2.5:3b`             | Installed Ollama model tag to run                                   |
-| `OLLAMA_CONTEXT_LENGTH`  | `4096`                   | Context window passed to Ollama (`options.num_ctx`, `512`–`131072`) |
-| `OLLAMA_TIMEOUT_SECONDS` | `30`                     | Explicit HTTP timeout for Ollama requests (`> 0`–`300` seconds)     |
-| `OLLAMA_KEEP_ALIVE`      | `5m`                     | How long Ollama keeps the model loaded in memory (`keep_alive`)     |
-
----
-
-## 3. Run SAHA with the local model
-
-### Development mode
-
-From the repository root:
-
-```sh
-npm run dev
-```
-
-- Student app: `http://localhost:5173` (API `:8000`)
-- Teacher console: `http://localhost:5174` (API `:8001`)
-
-### Docker Compose (school-server mode)
-
-When running SAHA in Docker while Ollama runs on the host machine, pass `TUTOR=ollama` and point `OLLAMA_BASE_URL` at the host (on Linux you may also need Ollama bound to `0.0.0.0:11434` or `--add-host=host.docker.internal:host-gateway`):
-
-```sh
-LAN_HOST=192.168.1.20 TUTOR=ollama OLLAMA_BASE_URL=http://host.docker.internal:11434 docker compose up --build
+```text
+Student browser -> SAHA FastAPI (:8000) -> Ollama (127.0.0.1:11434) -> Citation validation -> Student browser
 ```
 
 ---
 
-## 4. How grounding, citations, and fallback work
+## 2. Local Speech Recognition (`SPEECH=whisper`)
 
-1. **Retrieval & database validation**: When a student asks a question (`POST /api/chapters/{chapter_id}/tutor/ask`), the backend retrieves at most **3** relevant passages from SQLite using BM25 (any `passage_ids` sent by the browser are validated against the stored chapter's rows; client-supplied source text or citation metadata is never accepted).
-2. **Evidence gating**: If no matching passages are found or term coverage is below `0.6`, the tutor abstains immediately (`I can't verify that from this chapter`) without calling Ollama.
-3. **Model availability check & structured generation**: `OllamaTutor` checks `GET /api/tags` to confirm Ollama is reachable and `OLLAMA_MODEL` is installed locally, then calls `POST /api/chat` with a JSON schema (`sufficient_evidence`, per-sentence `text`, `passage_id`, and `quote`) and mode instructions (`standard`, `simpler`, `example`, `steps`).
-4. **Citation validation**: Every returned `passage_id` and quote is verified against the stored chapter passages in SQLite. Page numbers, passage IDs, chapter IDs, and exact character spans (`start`/`end`) come strictly from the database. Unverified citations or ungrounded text cause the tutor to abstain rather than fabricate references.
-5. **Origin & fallback honesty**:
-   - **Local model** (`simulated=False`) is shown **only** when a real Ollama `/api/chat` request succeeds and passes citation validation. `Demo mode` no longer lists the AI tutor as simulated.
-   - When Ollama is unreachable, times out, lacks the configured model, or when the student device is **offline**, SAHA falls back to pre-written cached answers (using browser-side MiniSearch + IndexedDB offline) if a grounded cached answer exists, labeled **Cached · offline**—or reports a clear unavailability error if no cached answer exists.
+SAHA uses `faster-whisper==1.2.1` with Silero VAD (`small`, `cpu`, `int8`) and PyAV `av>=18,<19` (`av==18.1.1` verified on Python 3.14.10; do not upgrade `av` to 19.x due to `metadata_errors` incompatibility).
+
+- **Default (`SPEECH=scripted`)**: Simulated scripted captions (`ScriptedLecture`).
+- **Local Whisper (`SPEECH=whisper`)**: Real microphone audio chunk transcription (`WhisperSpeechProvider`, **Local Whisper**, `simulated=False`). See [LOCAL_SPEECH_SETUP.md](./LOCAL_SPEECH_SETUP.md) for chunking and privacy details.
+
+### Model cache & offline verification
+
+- Local Hugging Face cache: `~/.cache/huggingface/hub/models--Systran--faster-whisper-small`.
+- Set `WHISPER_LOCAL_FILES_ONLY=true` in `apps/server/.env` so runtime startup requires zero internet once cached.
+- Verified synthetic benchmark on this machine (16-core Intel i5-13450HX, CPU `int8`, `local_files_only=True`, synthetic `espeak-ng` speech fixture `fixtures/lecture/electric-circuits-synthetic.wav` — **not** a claim of live microphone accuracy):
+  - Audio duration: `5.72 s` | Model load: `0.58 s` | Transcription: `1.09 s` (`RTF ≈ 0.19`).
 
 ---
 
-## 5. Verification
+## 3. ULR and Local OCR (`tesseract` + `pymupdf`)
 
-Check `/api/health` while the server is running:
+- Every uploaded PDF is preserved untouched on disk (`GET /files/{id}`).
+- PyMuPDF extracts selectable text, font structure, tables, equations, and page boundaries; **only** scanned pages (`< OCR_MIN_CHARS` with embedded images/drawings) run local Tesseract OCR (`eng` default, optional `hin` or `eng+hin`), cached in SQLite `page_ocr_cache`.
+- Install Tesseract & language packs on Fedora/Debian:
 
-```sh
-curl http://127.0.0.1:8000/api/health
-```
+  ```sh
+  sudo dnf install tesseract tesseract-langpack-eng tesseract-langpack-hin
+  tesseract --list-langs
+  ```
 
-The `tutor` provider entry should show:
+- See [ULR_AND_OCR.md](./ULR_AND_OCR.md) for the ULR JSON schema, provenance rules, and data flow.
 
-```json
-{ "kind": "tutor", "name": "Local model", "simulated": false }
-```
+---
 
-Automated tests use a mocked in-process Ollama HTTP endpoint and require **no** model downloads:
+## 4. DiagramVoice (`preverified` / `ocr` / optional `gemini`)
 
-```sh
-npm run ci
-```
+- `DIAGRAM=preverified` (default, `simulated=True`): Serves fixture circuit graphs (`fixtures/diagrams/electric-circuits.json` and canonical Ohm's Law fixture `fixtures/diagrams/ohms-law.json`).
+- `DIAGRAM=ocr` (`simulated=False`): Local Tesseract OCR label extraction & cross-checking; any label or edge below `DIAGRAM_CONFIDENCE_THRESHOLD=0.80` or mismatched against OCR enters the Teacher Diagram Review queue (`:8001/diagrams`).
+- `DIAGRAM=gemini` (`simulated=False`, optional online vision): Requires `GEMINI_API_KEY` set only in server environment (`apps/server/.env`); falls back cleanly to local OCR when offline or unconfigured.
+
+---
+
+## 5. Offline Operating States & Provider Status Indicators
+
+| State                              | Capabilities Available                                                                      | Badges Shown                             |
+| ---------------------------------- | ------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| **A. LAN only (no internet)**      | Whisper live captions, ULR/OCR PDFs, local Ollama tutor, diagram verification, quiz sync    | `Local Whisper`, `Local model`, `OCR`    |
+| **B. Completely offline (no LAN)** | Device-cached chapters, verified diagrams (`cached-verified`), cached answers, offline MCQs | `Cached · offline`, `Cached verified`    |
+| **C. Full internet**               | Everything above plus optional configured Gemini diagram analysis & browser speech input    | `Cloud · online` / `Gemini Vision + OCR` |
+
+---
+
+## 6. Hardware Requirements & Troubleshooting
+
+- **Minimum without local LLM**: Any dual/quad-core school PC, 4 GB RAM (`TUTOR=cached`, `SPEECH=whisper` or `scripted`, Tesseract OCR).
+- **Recommended with local LLM (`qwen2.5:3b` / `qwen3.5:4b` Q4) + Whisper `small`**: 4+ CPU cores, 8–16 GB RAM, ~6 GB free disk.
+- **Health check**: Verify active providers via `GET http://127.0.0.1:8000/api/health` and teacher speech health via `GET http://127.0.0.1:8001/api/teacher/health`.
+- **If `Ollama` shows unavailable**: Verify `systemctl start ollama` or `ollama serve` is listening on `127.0.0.1:11434` and `ollama list` includes `$OLLAMA_MODEL`.
+- **If `Faster-Whisper` fails on `metadata_errors`**: Confirm `av==18.1.1` (`av>=18,<19`) in `apps/server/pyproject.toml`.
+- **Automated CI (no model downloads needed)**: `npm run ci` uses mocked HTTP/Whisper endpoints alongside real Tesseract/PyMuPDF and optional cached-model skips.

@@ -13,7 +13,8 @@
     "./toast": "./src/toast.ts",
     "./Toaster": "./src/Toaster.tsx",
     "./CountUp": "./src/CountUp.tsx",
-    "./format": "./src/format.ts"
+    "./format": "./src/format.ts",
+    "./SpeechBadge": "./src/SpeechBadge.tsx"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"

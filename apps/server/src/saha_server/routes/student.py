@@ -6,7 +6,14 @@ from fastapi import APIRouter, HTTPException, Query, Request, WebSocket, WebSock
 
 from saha_server.lan import lan_address
 from saha_server.providers.tutor import TutorUnavailableError
-from saha_server.routes.deps import diagrams_of, quizzes_of, repo_of, settings_of, tutor_of
+from saha_server.routes.deps import (
+    chapter_questions_for,
+    checked_diagrams,
+    diagrams_of,
+    repo_of,
+    settings_of,
+    tutor_of,
+)
 from saha_server.schemas import (
     HealthResponse,
     ProviderStatus,
@@ -41,6 +48,14 @@ async def ask_tutor(request: Request, chapter_id: int, body: TutorAskRequest) ->
     exists, pdf_sha256, chunks = repo_of(request).chapter_chunks(chapter_id)
     if not exists:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Chapter not found.")
+    diagram = (
+        next(
+            (d for d in checked_diagrams(request, pdf_sha256) if d.id == body.diagram_id),
+            None,
+        )
+        if body.diagram_id
+        else None
+    )
     try:
         return await tutor_of(request).ask(
             chapter_id,
@@ -49,6 +64,8 @@ async def ask_tutor(request: Request, chapter_id: int, body: TutorAskRequest) ->
             mode=body.mode,
             pdf_sha256=pdf_sha256,
             passage_ids=body.passage_ids,
+            diagram=diagram,
+            follow_up_context=body.follow_up_context,
         )
     except TutorUnavailableError as error:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(error)) from error
@@ -66,8 +83,7 @@ def sync_attempts(request: Request, attempts: list[QuizAttempt]) -> SyncResult:
     questions: dict[int, dict[str, int]] = {}
     for attempt in attempts:
         if attempt.chapter_id not in questions:
-            exists, pdf_sha256 = repo.pdf_fingerprint(attempt.chapter_id)
-            bank = quizzes_of(request).questions_for(pdf_sha256) if exists else []
+            bank = chapter_questions_for(request, attempt.chapter_id) or []
             questions[attempt.chapter_id] = {q.id: q.answer_index for q in bank}
         answer_index = questions[attempt.chapter_id].get(attempt.question_id)
         if answer_index is None:

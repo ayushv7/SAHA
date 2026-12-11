@@ -204,6 +204,59 @@
 .share-file {
   display: inline-block;
 }
+.speech-panel {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-5);
+  background: var(--sheet);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-sheet);
+  box-shadow: var(--shadow-sheet);
+}
+.speech-panel__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.speech-panel__header h2 {
+  font-size: var(--step-1);
+  margin: 0;
+}
+.speech-panel .origin {
+  margin: 0;
+}
+.speech-panel__controls {
+  align-items: center;
+}
+.speech-meter {
+  display: inline-block;
+  width: 6rem;
+  height: 0.65rem;
+  background: var(--paper);
+  border: 1px solid var(--slate);
+  border-radius: 2px;
+  overflow: hidden;
+}
+.speech-meter__fill {
+  display: block;
+  height: 100%;
+  background: var(--teal);
+  transition: width var(--dur-xs) linear;
+}
+.speech-optin {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--step--1);
+  cursor: pointer;
+}
+.speech-optin input {
+  width: 1.15rem;
+  height: 1.15rem;
+  accent-color: var(--teal);
+}
 
 /* Transcripts */
 .transcript--edit {

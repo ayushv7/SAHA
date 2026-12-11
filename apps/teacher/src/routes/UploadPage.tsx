@@ -2,7 +2,7 @@ import { useId, useState, type DragEvent, type SubmitEvent } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { AnimatePresence, motion } from 'motion/react';
 import { FileUp } from 'lucide-react';
-import type { ChapterDetail } from '@saha/shared';
+import type { ChapterDetail, UploadJobStatus } from '@saha/shared';
 import { api, errorMessage, uploadChapter } from '../lib/api';
 import { validateUpload, type FieldErrors } from '../lib/uploadValidation';
 import { PageHeader } from '../components/PageHeader';
@@ -11,7 +11,7 @@ import { ProgressRing } from '../components/ProgressRing';
 type Stage =
   | { name: 'idle' }
   | { name: 'sending'; fraction: number }
-  | { name: 'reading' }
+  | { name: 'reading'; job: UploadJobStatus | null }
   | { name: 'done'; chapter: ChapterDetail }
   | { name: 'error'; message: string };
 
@@ -20,7 +20,9 @@ function Preview({ chapter }: { chapter: ChapterDetail }) {
   const [error, setError] = useState<string | null>(null);
   const pdf = chapter.chunks.filter((c) => c.source === 'pdf');
   const notes = chapter.chunks.filter((c) => c.source === 'notes');
-  const pages = new Set(pdf.map((c) => c.page)).size;
+  const pages = chapter.ulr_summary?.total_pages ?? new Set(pdf.map((c) => c.page)).size;
+  const ulr = chapter.ulr_summary ?? null;
+  const originalPdf = chapter.files.find((f) => f.kind === 'pdf');
   return (
     <motion.section
       className="preview"
@@ -34,6 +36,33 @@ function Preview({ chapter }: { chapter: ChapterDetail }) {
         {notes.length > 0 && `, plus ${notes.length} from your notes`}. Students see this text in
         their chapter.
       </p>
+      {ulr && (
+        <div className="field__hint" role="status">
+          <p>
+            Structured {ulr.section_count} section(s), {ulr.equation_count} equation(s),{' '}
+            {ulr.table_count} table(s), {ulr.figure_count} figure reference(s), and{' '}
+            {ulr.question_count} question(s).
+            {ulr.ocr_pages > 0 &&
+              ` Local OCR (${ulr.ocr_language ?? 'eng'}) processed ${ulr.ocr_pages} scanned page(s)${
+                ulr.cached_ocr_pages > 0 ? ` (${ulr.cached_ocr_pages} from cache)` : ''
+              }.`}
+          </p>
+          {ulr.warnings.length > 0 && (
+            <ul className="record-list">
+              {ulr.warnings.map((warning) => (
+                <li key={warning}>{warning}</li>
+              ))}
+            </ul>
+          )}
+          {originalPdf && (
+            <p>
+              <a href={originalPdf.url} download={originalPdf.filename}>
+                Original PDF preserved for comparison ({originalPdf.filename})
+              </a>
+            </p>
+          )}
+        </div>
+      )}
       {pdf.length === 0 ? (
         <p className="field__error">
           No text could be read. The PDF may be a scanned image; students can still download it.
@@ -99,11 +128,23 @@ export function UploadPage() {
       document.getElementById(`${id}-${first}`)?.focus();
       return;
     }
+    form.set('background', 'true');
     setStage({ name: 'sending', fraction: 0 });
     try {
-      const chapter = await uploadChapter(form, (fraction) => {
-        setStage(fraction >= 1 ? { name: 'reading' } : { name: 'sending', fraction });
-      });
+      const chapter = await uploadChapter(
+        form,
+        (fraction) => {
+          setStage((prev) => {
+            if (fraction >= 1) {
+              return prev.name === 'reading' ? prev : { name: 'reading', job: null };
+            }
+            return { name: 'sending', fraction };
+          });
+        },
+        (job) => {
+          setStage({ name: 'reading', job });
+        },
+      );
       setStage({ name: 'done', chapter });
     } catch (failure) {
       setStage({ name: 'error', message: errorMessage(failure) });
@@ -187,12 +228,33 @@ export function UploadPage() {
             />
             {errors.notes && <p className="field__error">{errors.notes}</p>}
           </div>
+          <div className="field">
+            <label htmlFor={`${id}-ocr-lang`}>Scanned-page OCR language</label>
+            <p className="field__hint">
+              Runs locally only on scanned pages without selectable text.
+            </p>
+            <select id={`${id}-ocr-lang`} name="ocr_language" defaultValue="eng">
+              <option value="eng">English (eng)</option>
+              <option value="hin">Hindi (hin)</option>
+              <option value="eng+hin">English + Hindi (eng+hin)</option>
+            </select>
+          </div>
           <AnimatePresence>
             {(stage.name === 'sending' || stage.name === 'reading') && (
               <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
                 <ProgressRing
-                  fraction={stage.name === 'sending' ? stage.fraction : null}
-                  label={stage.name === 'sending' ? 'Uploading' : 'Reading the PDF…'}
+                  fraction={
+                    stage.name === 'sending'
+                      ? stage.fraction
+                      : stage.job && stage.job.total_pages > 0
+                        ? stage.job.current_page / stage.job.total_pages
+                        : null
+                  }
+                  label={
+                    stage.name === 'sending'
+                      ? 'Uploading'
+                      : stage.job?.message || 'Reading the PDF…'
+                  }
                 />
               </motion.div>
             )}

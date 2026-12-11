@@ -69,3 +69,48 @@ def test_attempts_for_unknown_chapters_are_rejected(student: TestClient) -> None
     body = student.post("/api/quiz-attempts", json=[attempt(42, "pd-unit", 2)]).json()
     assert body["accepted"] == []
     assert len(body["rejected"]) == 1
+
+
+def test_dynamic_ulr_mcq_generation_and_server_remarking(
+    student: TestClient, teacher: TestClient
+) -> None:
+    from fpdf import FPDF
+    from fpdf.enums import XPos, YPos
+
+    pdf = FPDF()
+    pdf.add_page()
+    pdf.set_font("Helvetica", "B", 16)
+    pdf.cell(pdf.epw, 10, "1.1 Electric Force", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+    pdf.set_font("Helvetica", "", 11)
+    pdf.multi_cell(
+        pdf.epw,
+        7,
+        "Work done is the product of force and displacement in a body.",
+        new_x=XPos.LMARGIN,
+        new_y=YPos.NEXT,
+    )
+    pdf.cell(pdf.epw, 8, "W = F * d", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+
+    uploaded = teacher.post(
+        "/api/teacher/chapters",
+        data={"subject": "Physics", "title": "Work and Energy"},
+        files={"pdf": ("work.pdf", bytes(pdf.output()), "application/pdf")},
+    )
+    assert uploaded.status_code == 201
+    cid = uploaded.json()["id"]
+
+    quiz = student.get(f"/api/chapters/{cid}/quiz").json()["questions"]
+    assert len(quiz) >= 1
+    first = quiz[0]
+    assert first["origin"] == "generated-ulr"
+    assert len(first["options"]) == 4
+    assert first["page"] == 1
+
+    # Sync attempts for generated ULR quiz: server re-marks using deterministic generated key.
+    right = attempt(cid, first["id"], first["answer_index"], correct=False)
+    synced = student.post("/api/quiz-attempts", json=[right]).json()
+    assert synced["accepted"] == [right["id"]]
+
+    insights = teacher.get(f"/api/teacher/insights/{cid}").json()
+    assert insights["answers"] == 1
+    assert insights["topics"][0]["correct"] == 1

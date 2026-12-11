@@ -135,6 +135,7 @@ describe('accessibility (axe) on every route', () => {
   const pages: [string, string][] = [
     ['/', 'Learn your way, in class and after'],
     ['/about', 'Every student in the room can follow the lesson'],
+    ['/accessibility', 'Accessibility and privacy'],
     ['/classroom', 'Join your class'],
     ['/learn', 'Self-Learning'],
     ['/pathways', 'Pathways'],

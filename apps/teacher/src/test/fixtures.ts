@@ -55,6 +55,7 @@ export const health: TeacherHealth = {
   lan_host: '192.168.1.20',
   student_port: 8000,
   pin_set: true,
+  speech: { kind: 'speech', name: 'Scripted lecture', simulated: true },
 };
 export const loggedIn: AuthStatus = { pin_set: true, logged_in: true, csrf_token: 'csrf-1' };
 

@@ -108,6 +108,12 @@
   --word-spacing: 0.16em;
   --paragraph-gap: 2em;
 }
+:root[data-reading-width='narrow'] {
+  --measure: 52ch;
+}
+:root[data-reading-width='wide'] {
+  --measure: 88ch;
+}
 
 /* Settings panel: high contrast */
 :root[data-contrast='high'] {
