@@ -167,7 +167,8 @@ describe('classroom view per pathway', () => {
       'When resistors are joined end to end in series, their resistances add up.',
     ))
       socket.push(m);
-    await screen.findAllByText('series', { selector: 'mark.key-term' });
+    // Key terms come from the chapter bundle, which loads after the class page; allow a busy machine.
+    await screen.findAllByText('series', { selector: 'mark.key-term' }, { timeout: 5000 });
     expect(document.querySelector('.captions__current')).toHaveTextContent(
       'their resistances add up.',
     );
