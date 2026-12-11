@@ -1,0 +1,7 @@
+node_modules
+dist
+dev-dist
+coverage
+package-lock.json
+apps/server
+fixtures/**/*.pdf

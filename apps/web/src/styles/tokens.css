@@ -1,0 +1,88 @@
+/* SAHA design tokens. Colours are from SPEC.md; every text pairing below meets WCAG 2.2 AA on --paper and --surface. */
+:root {
+  --paper: #fafaf7;
+  --surface: #f1f0ea;
+  --surface-raised: #ffffff;
+  --ink: #111827;
+  --slate: #4b5563;
+  --rule: #d6d3c9;
+  --teal: #0a7f6f;
+  --teal-ink: #086a5d; /* teal for text and links on --surface */
+  --teal-wash: #e6f2ef;
+  --orange: #c2410c;
+  --orange-wash: #fdf1ea;
+  --focus: #111827;
+  --focus-halo: #fafaf7;
+
+  --font-display: 'Source Serif 4', Georgia, 'Times New Roman', serif;
+  --font-body: 'Atkinson Hyperlegible', 'Segoe UI', system-ui, sans-serif;
+  --font-mono: ui-monospace, 'SFMono-Regular', Menlo, monospace;
+
+  /* Type scale (1.25), driven by --text-scale from the settings panel. */
+  --text-scale: 1;
+  --step--1: calc(0.875rem * var(--text-scale));
+  --step-0: calc(1.0625rem * var(--text-scale));
+  --step-1: calc(1.3125rem * var(--text-scale));
+  --step-2: calc(1.625rem * var(--text-scale));
+  --step-3: calc(2.0625rem * var(--text-scale));
+  --step-4: calc(2.5625rem * var(--text-scale));
+  --caption-size: calc(1.75rem * var(--text-scale));
+
+  --leading: 1.55;
+  --tracking: 0;
+  --word-spacing: 0;
+  --paragraph-gap: 1em;
+
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+  --space-7: 3rem;
+  --space-8: 4.5rem;
+
+  --measure: 68ch;
+  --page-width: 72rem;
+  --radius: 4px;
+  --border: 1px solid var(--rule);
+  --focus-ring: 0 0 0 2px var(--focus-halo), 0 0 0 5px var(--focus);
+  --duration: 160ms;
+}
+
+/* Settings panel: text size */
+:root[data-text-size='large'] {
+  --text-scale: 1.2;
+}
+:root[data-text-size='x-large'] {
+  --text-scale: 1.45;
+}
+
+/* Settings panel: spacing (WCAG 1.4.12 text spacing values) */
+:root[data-spacing='wide'] {
+  --leading: 1.8;
+  --tracking: 0.12em;
+  --word-spacing: 0.16em;
+  --paragraph-gap: 2em;
+}
+
+/* Settings panel: high contrast */
+:root[data-contrast='high'] {
+  --paper: #ffffff;
+  --surface: #ffffff;
+  --ink: #000000;
+  --slate: #1f2937;
+  --rule: #000000;
+  --teal: #065f52;
+  --teal-ink: #065f52;
+  --teal-wash: #ffffff;
+  --orange: #9a3412;
+  --orange-wash: #ffffff;
+  --border: 2px solid var(--rule);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration: 0ms;
+  }
+}

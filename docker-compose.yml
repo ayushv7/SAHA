@@ -1,0 +1,16 @@
+# School-server mode: `docker compose up`, then open http://<this machine's LAN address>:8000
+services:
+  saha:
+    build: .
+    ports:
+      - '8000:8000'
+    environment:
+      SPEECH: ${SPEECH:-scripted}
+      # Docker cannot see the host's LAN address; set LAN_HOST so join links work on other devices.
+      LAN_HOST: ${LAN_HOST:-}
+    volumes:
+      - saha-data:/data
+    restart: unless-stopped
+
+volumes:
+  saha-data:
