@@ -9,6 +9,7 @@ import shutil
 import subprocess
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
+from pathlib import Path
 
 import pymupdf
 
@@ -121,6 +122,114 @@ def normalize_ocr_language(value: str) -> str:
     if not OCR_LANGUAGE_RE.fullmatch(cleaned):
         raise ValueError("OCR language must be 3-letter codes (e.g. 'eng', 'hin', 'eng+hin').")
     return cleaned
+
+
+def installed_ocr_languages() -> list[str]:
+    """Tesseract language packs on this server (3-letter codes), or [] without Tesseract."""
+    binary = shutil.which("tesseract")
+    if binary is None:
+        return []
+    try:
+        proc = subprocess.run(  # noqa: S603 - fixed binary and argument
+            [binary, "--list-langs"], capture_output=True, text=True, timeout=5.0, check=False
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    langs = (line.strip() for line in proc.stdout.splitlines()[1:])
+    return sorted(lang for lang in langs if re.fullmatch(r"[a-z]{3}", lang))
+
+
+def install_hint(language: str) -> str:
+    return (
+        f"The '{language}' OCR language pack is not installed on the school server."
+        f" Fedora: sudo dnf install tesseract-langpack-{language}."
+        f" Debian or Docker: apt-get install tesseract-ocr-{language}."
+    )
+
+
+_SAFE_NAME_RE = re.compile(r"[^\w.\- ()]+")
+
+_UPLOAD_TYPES: dict[str, str] = {
+    ".pdf": "application/pdf",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".txt": "text/plain",
+    ".md": "text/markdown",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+}
+
+
+def safe_filename(raw: str | None, default: str = "upload.pdf") -> str:
+    """Strip path segments and unsafe characters while keeping a readable extension."""
+    base = Path(raw or default).name.replace("\x00", "")
+    cleaned = _SAFE_NAME_RE.sub("_", base).strip(". ")
+    if not cleaned:
+        return default
+    return cleaned[:120]
+
+
+def validate_upload_signature(
+    filename: str,
+    data: bytes,
+    allowed_suffixes: set[str],
+) -> tuple[str, str]:
+    """Verify file extension AND binary/text magic signature; return (suffix, media_type)."""
+    suffix = Path(filename).suffix.lower()
+    if suffix not in allowed_suffixes:
+        raise UnreadablePdfError(f"Unsupported file type '{suffix or 'unknown'}'.")
+    media_type = _UPLOAD_TYPES[suffix]
+    if suffix == ".pdf":
+        if b"%PDF-" not in data[:1024]:
+            raise UnreadablePdfError(
+                "This file could not be read as a valid PDF (%PDF- signature missing)."
+            )
+        return suffix, media_type
+    if suffix == ".png":
+        if not data.startswith(b"\x89PNG\r\n\x1a\n"):
+            raise UnreadablePdfError("The file header is not a valid PNG image.")
+        try:
+            doc = pymupdf.open(stream=data, filetype="png")
+            doc.close()
+        except (RuntimeError, ValueError, pymupdf.FileDataError) as err:
+            raise UnreadablePdfError("This PNG image could not be decoded.") from err
+        return suffix, media_type
+    if suffix in {".jpg", ".jpeg"}:
+        if not data.startswith(b"\xff\xd8\xff"):
+            raise UnreadablePdfError("The file header is not a valid JPEG image.")
+        try:
+            doc = pymupdf.open(stream=data, filetype="jpeg")
+            doc.close()
+        except (RuntimeError, ValueError, pymupdf.FileDataError) as err:
+            raise UnreadablePdfError("This JPEG image could not be decoded.") from err
+        return suffix, media_type
+    if suffix == ".docx":
+        if not data.startswith(b"PK\x03\x04"):
+            raise UnreadablePdfError("The file header is not a valid DOCX document.")
+        return suffix, media_type
+    if b"\x00" in data:
+        raise UnreadablePdfError("Text or Markdown files cannot contain binary data.")
+    try:
+        data.decode("utf-8")
+    except UnicodeDecodeError as err:
+        raise UnreadablePdfError("Notes must be saved as UTF-8 text.") from err
+    return suffix, media_type
+
+
+def image_to_single_page_pdf(image_bytes: bytes, filetype: str) -> bytes:
+    """Convert a validated PNG/JPEG textbook page image losslessly into a 1-page PDF for ULR/OCR."""
+    try:
+        img_doc = pymupdf.open(stream=image_bytes, filetype=filetype)
+        try:
+            pdf_bytes = bytes(img_doc.convert_to_pdf())
+        finally:
+            img_doc.close()
+        validate_pdf_bytes(pdf_bytes)
+        return pdf_bytes
+    except UnreadablePdfError:
+        raise
+    except (RuntimeError, ValueError, pymupdf.FileDataError) as err:
+        raise UnreadablePdfError("Could not prepare this image for OCR processing.") from err
 
 
 def validate_pdf_bytes(data: bytes) -> int:
@@ -600,6 +709,7 @@ def extract_chapter_ulr(
     title: str,
     original_filename: str,
     settings: Settings,
+    educational_level: str | None = None,
     repo: Repository | None = None,
     ocr_language: str | None = None,
     on_progress: ProgressCallback | None = None,
@@ -990,6 +1100,7 @@ def extract_chapter_ulr(
         ulr_doc = UlrDocument(
             subject=subject,
             title=title,
+            educational_level=educational_level.strip()[:60] if educational_level else None,
             pdf_sha256=pdf_sha256,
             original_filename=original_filename,
             original_file_preserved=True,

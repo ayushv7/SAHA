@@ -1,8 +1,9 @@
 """Reads and writes chapters, files, chunks, sessions and transcripts."""
 
+import json
 import sqlite3
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from saha_server.chunking import TextChunk, chunk_notes
 from saha_server.db import Database
@@ -15,13 +16,18 @@ from saha_server.schemas import (
     ChunkSource,
     ConnectedDevice,
     Diagram,
+    LessonNotes,
     QuizAttempt,
+    QuizQuestion,
+    SavedNotes,
     SessionStatus,
     SessionSummary,
+    SignClip,
     Transcript,
     TranscriptLine,
     UlrDocument,
     UlrSummary,
+    UploadJobStatus,
 )
 
 
@@ -90,11 +96,13 @@ class Repository:
         files: list[NewFile],
         chunks: list[tuple[ChunkSource, TextChunk]],
         ulr: UlrDocument | None = None,
+        owner_hash: str | None = None,
     ) -> int:
         with self.db.connect() as conn:
             cursor = conn.execute(
-                "INSERT INTO chapters (subject, title, pdf_sha256, created_at) VALUES (?, ?, ?, ?)",
-                (subject, title, pdf_sha256, now_iso()),
+                "INSERT INTO chapters (subject, title, pdf_sha256, created_at, owner_hash)"
+                " VALUES (?, ?, ?, ?, ?)",
+                (subject, title, pdf_sha256, now_iso(), owner_hash),
             )
             chapter_id = cursor.lastrowid
             if chapter_id is None:
@@ -136,9 +144,64 @@ class Repository:
     def list_chapters(self) -> list[ChapterSummary]:
         with self.db.connect() as conn:
             rows = conn.execute(
-                "SELECT id, subject, title, created_at FROM chapters ORDER BY subject, id"
+                "SELECT id, subject, title, created_at FROM chapters"
+                " WHERE owner_hash IS NULL ORDER BY subject, id"
             ).fetchall()
         return [ChapterSummary(**dict(row)) for row in rows]
+
+    def owned_chapters(self, owner_hash: str) -> list[ChapterSummary]:
+        """A device's own documents, newest first."""
+        with self.db.connect() as conn:
+            rows = conn.execute(
+                "SELECT id, subject, title, created_at FROM chapters"
+                " WHERE owner_hash = ? ORDER BY id DESC",
+                (owner_hash,),
+            ).fetchall()
+        return [ChapterSummary(**dict(row)) for row in rows]
+
+    def chapter_owner(self, chapter_id: int) -> tuple[bool, str | None]:
+        """(chapter exists, owning device hash or None for a class chapter)."""
+        with self.db.connect() as conn:
+            row = conn.execute(
+                "SELECT owner_hash FROM chapters WHERE id = ?", (chapter_id,)
+            ).fetchone()
+        return (row is not None, row["owner_hash"] if row else None)
+
+    def file_owner(self, file_id: int) -> tuple[bool, str | None]:
+        with self.db.connect() as conn:
+            row = conn.execute(
+                "SELECT c.owner_hash FROM files f JOIN chapters c ON c.id = f.chapter_id"
+                " WHERE f.id = ?",
+                (file_id,),
+            ).fetchone()
+        return (row is not None, row["owner_hash"] if row else None)
+
+    def set_chunk_translation(
+        self,
+        chunk_id: int,
+        text: str,
+        original: str,
+        lang: str,
+        *,
+        needs_review: bool,
+        translated_by: str,
+    ) -> None:
+        with self.db.connect() as conn:
+            conn.execute(
+                "UPDATE chunks SET text = ?, original_text = ?, original_lang = ?,"
+                " needs_review = ?, translated_by = ? WHERE id = ?",
+                (text, original, lang, int(needs_review), translated_by, chunk_id),
+            )
+
+    def student_documents_before(self, cutoff_iso: str | None) -> list[int]:
+        """Ids of student-owned chapters created before `cutoff_iso` (all when None)."""
+        with self.db.connect() as conn:
+            rows = conn.execute(
+                "SELECT id FROM chapters WHERE owner_hash IS NOT NULL"
+                " AND (? IS NULL OR created_at < ?)",
+                (cutoff_iso, cutoff_iso),
+            ).fetchall()
+        return [int(r["id"]) for r in rows]
 
     def chapter_detail(self, chapter_id: int) -> ChapterDetail | None:
         with self.db.connect() as conn:
@@ -152,7 +215,8 @@ class Repository:
                 (chapter_id,),
             ).fetchall()
             chunks = conn.execute(
-                "SELECT id, source, page, text FROM chunks WHERE chapter_id = ?"
+                "SELECT id, source, page, text, original_text AS original, original_lang,"
+                " needs_review, translated_by FROM chunks WHERE chapter_id = ?"
                 " ORDER BY position, id",
                 (chapter_id,),
             ).fetchall()
@@ -191,7 +255,8 @@ class Repository:
             if chapter is None:
                 return (False, None, [])
             rows = conn.execute(
-                "SELECT id, source, page, text FROM chunks WHERE chapter_id = ?"
+                "SELECT id, source, page, text, original_text AS original, original_lang,"
+                " needs_review, translated_by FROM chunks WHERE chapter_id = ?"
                 " ORDER BY position, id",
                 (chapter_id,),
             ).fetchall()
@@ -230,7 +295,10 @@ class Repository:
     def create_session(self, chapter_id: int) -> SessionSummary | None:
         """Starts a session; None if the chapter does not exist."""
         with self.db.connect() as conn:
-            exists = conn.execute("SELECT 1 FROM chapters WHERE id = ?", (chapter_id,)).fetchone()
+            # A student's own document is never taught to a class.
+            exists = conn.execute(
+                "SELECT 1 FROM chapters WHERE id = ? AND owner_hash IS NULL", (chapter_id,)
+            ).fetchone()
             if exists is None:
                 return None
             live = conn.execute(
@@ -434,7 +502,9 @@ class Repository:
 
     def add_file(self, chapter_id: int, file: NewFile) -> ChapterFile | None:
         with self.db.connect() as conn:
-            exists = conn.execute("SELECT 1 FROM chapters WHERE id = ?", (chapter_id,)).fetchone()
+            exists = conn.execute(
+                "SELECT 1 FROM chapters WHERE id = ? AND owner_hash IS NULL", (chapter_id,)
+            ).fetchone()
             if exists is None:
                 return None
             cursor = conn.execute(
@@ -560,7 +630,9 @@ class Repository:
     def totals(self) -> tuple[int, int, int, int]:
         """(chapters, classes held, answers, correct answers)."""
         with self.db.connect() as conn:
-            (chapters,) = conn.execute("SELECT COUNT(*) FROM chapters").fetchone()
+            (chapters,) = conn.execute(
+                "SELECT COUNT(*) FROM chapters WHERE owner_hash IS NULL"
+            ).fetchone()
             (classes,) = conn.execute("SELECT COUNT(*) FROM sessions").fetchone()
             answers, correct = conn.execute(
                 "SELECT COUNT(*), COALESCE(SUM(correct), 0) FROM quiz_attempts"
@@ -570,7 +642,8 @@ class Repository:
     def recent_chapters(self, limit: int = 5) -> list[ChapterSummary]:
         with self.db.connect() as conn:
             rows = conn.execute(
-                "SELECT id, subject, title, created_at FROM chapters ORDER BY id DESC LIMIT ?",
+                "SELECT id, subject, title, created_at FROM chapters"
+                " WHERE owner_hash IS NULL ORDER BY id DESC LIMIT ?",
                 (limit,),
             ).fetchall()
         return [ChapterSummary(**dict(row)) for row in rows]
@@ -702,3 +775,336 @@ class Repository:
                     now_iso(),
                 ),
             )
+
+    # ---- persistent upload jobs, quizzes, and maintenance ----
+
+    def delete_chapter(self, chapter_id: int) -> list[str] | None:
+        """Delete a chapter and cascade its children; returns stored filenames to unlink."""
+        with self.db.connect() as conn:
+            row = conn.execute("SELECT 1 FROM chapters WHERE id = ?", (chapter_id,)).fetchone()
+            if row is None:
+                return None
+            files = [
+                str(r["stored_name"])
+                for r in conn.execute(
+                    "SELECT stored_name FROM files WHERE chapter_id = ?", (chapter_id,)
+                ).fetchall()
+            ]
+            conn.execute("DELETE FROM chapters WHERE id = ?", (chapter_id,))
+            return files
+
+    def upsert_upload_job(self, job: UploadJobStatus) -> None:
+        now = now_iso()
+        with self.db.connect() as conn:
+            conn.execute(
+                "INSERT INTO upload_jobs"
+                " (job_id, status, stage, current_page, total_pages, ocr_pages, message,"
+                "  chapter_id, error, created_at, updated_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                " ON CONFLICT(job_id) DO UPDATE SET"
+                " status = excluded.status,"
+                " stage = excluded.stage,"
+                " current_page = excluded.current_page,"
+                " total_pages = excluded.total_pages,"
+                " ocr_pages = excluded.ocr_pages,"
+                " message = excluded.message,"
+                " chapter_id = excluded.chapter_id,"
+                " error = excluded.error,"
+                " updated_at = excluded.updated_at",
+                (
+                    job.job_id,
+                    job.status,
+                    job.stage,
+                    job.current_page,
+                    job.total_pages,
+                    job.ocr_pages,
+                    job.message,
+                    job.chapter_id,
+                    job.error,
+                    now,
+                    now,
+                ),
+            )
+
+    def fail_interrupted_upload_jobs(self) -> int:
+        """Jobs left queued or processing by a stopped server can never finish.
+        shortcut: both servers share the table, so a restart of one also marks the other's running
+        jobs; their next progress update corrects the row. Tag jobs by server if that matters."""
+        with self.db.connect() as conn:
+            cursor = conn.execute(
+                "UPDATE upload_jobs SET status = 'error', stage = 'error',"
+                " error = 'Server restarted before this finished. Upload the file again.',"
+                " message = 'Processing stopped.', updated_at = ?"
+                " WHERE status IN ('queued', 'processing')",
+                (now_iso(),),
+            )
+            return cursor.rowcount
+
+    def get_upload_job(self, job_id: str) -> UploadJobStatus | None:
+        with self.db.connect() as conn:
+            row = conn.execute(
+                "SELECT job_id, status, stage, current_page, total_pages, ocr_pages,"
+                " message, chapter_id, error FROM upload_jobs WHERE job_id = ?",
+                (job_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        chapter = (
+            self.chapter_detail(int(row["chapter_id"]))
+            if row["status"] == "done" and row["chapter_id"] is not None
+            else None
+        )
+        return UploadJobStatus(
+            job_id=row["job_id"],
+            status=row["status"],
+            stage=row["stage"],
+            current_page=int(row["current_page"]),
+            total_pages=int(row["total_pages"]),
+            ocr_pages=int(row["ocr_pages"]),
+            message=row["message"],
+            chapter_id=row["chapter_id"],
+            chapter=chapter,
+            error=row["error"],
+        )
+
+    def save_chapter_quiz(
+        self,
+        chapter_id: int,
+        questions: list[QuizQuestion],
+        *,
+        origin: str,
+        model_name: str | None = None,
+        verified: bool = False,
+    ) -> bool:
+        now = now_iso()
+        payload = json.dumps([q.model_dump() for q in questions])
+        with self.db.connect() as conn:
+            exists = conn.execute("SELECT 1 FROM chapters WHERE id = ?", (chapter_id,)).fetchone()
+            if exists is None:
+                return False
+            conn.execute(
+                "INSERT INTO chapter_quizzes"
+                " (chapter_id, questions_json, origin, model_name,"
+                "  verified, created_at, updated_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?)"
+                " ON CONFLICT(chapter_id) DO UPDATE SET"
+                " questions_json = excluded.questions_json,"
+                " origin = excluded.origin,"
+                " model_name = excluded.model_name,"
+                " verified = excluded.verified,"
+                " updated_at = excluded.updated_at",
+                (chapter_id, payload, origin, model_name, 1 if verified else 0, now, now),
+            )
+        return True
+
+    def chapter_quiz(self, chapter_id: int) -> tuple[list[QuizQuestion], str, bool] | None:
+        with self.db.connect() as conn:
+            row = conn.execute(
+                "SELECT questions_json, origin, verified FROM chapter_quizzes WHERE chapter_id = ?",
+                (chapter_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        raw = json.loads(row["questions_json"])
+        questions = [QuizQuestion.model_validate(item) for item in raw]
+        return questions, str(row["origin"]), bool(row["verified"])
+
+    # ---- content review (Spec2 §7.1) ----
+
+    def review_chunks(self, chapter_id: int, uncertain_pages: list[int]) -> list[Chunk]:
+        """Chunks to check: flagged translations and text on low-confidence OCR pages."""
+        with self.db.connect() as conn:
+            rows = conn.execute(
+                "SELECT id, source, page, text, original_text AS original, original_lang,"
+                " needs_review, translated_by FROM chunks WHERE chapter_id = ? AND"
+                " (needs_review = 1 OR page IN (SELECT value FROM json_each(?)))"
+                " ORDER BY position, id",
+                (chapter_id, json.dumps(uncertain_pages)),
+            ).fetchall()
+        return [Chunk(**dict(r)) for r in rows]
+
+    def correct_chunk(self, chapter_id: int, chunk_id: int, text: str) -> Chunk | None:
+        """A teacher's correction; the tutor's search reads chunks live, so it is re-indexed."""
+        with self.db.connect() as conn:
+            cursor = conn.execute(
+                "UPDATE chunks SET text = ?, needs_review = 0 WHERE id = ? AND chapter_id = ?",
+                (text, chunk_id, chapter_id),
+            )
+            if cursor.rowcount == 0:
+                return None
+            row = conn.execute(
+                "SELECT id, source, page, text, original_text AS original, original_lang,"
+                " needs_review, translated_by FROM chunks WHERE id = ?",
+                (chunk_id,),
+            ).fetchone()
+        return Chunk(**dict(row))
+
+    # ---- lesson notes and runtime settings ----
+
+    def save_notes(
+        self,
+        *,
+        owner_kind: str,
+        owner_ref: str | None,
+        session_id: int | None,
+        chapter_id: int | None,
+        notes: LessonNotes,
+        model: str,
+        dropped_points: int,
+    ) -> SavedNotes:
+        created = now_iso()
+        payload = json.dumps(
+            {"notes": notes.model_dump(), "dropped_points": dropped_points}, ensure_ascii=False
+        )
+        with self.db.connect() as conn:
+            cursor = conn.execute(
+                "INSERT INTO notes (owner_kind, owner_ref, session_id, chapter_id, title, json,"
+                " created_at, model, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'ready')",
+                (
+                    owner_kind,
+                    owner_ref,
+                    session_id,
+                    chapter_id,
+                    notes.title,
+                    payload,
+                    created,
+                    model,
+                ),
+            )
+            note_id = cursor.lastrowid
+        if note_id is None:
+            raise sqlite3.DatabaseError("Notes insert returned no id")
+        return SavedNotes(
+            id=note_id,
+            owner_kind="teacher" if owner_kind == "teacher" else "student",
+            session_id=session_id,
+            chapter_id=chapter_id,
+            created_at=created,
+            model=model,
+            notes=notes,
+            dropped_points=dropped_points,
+        )
+
+    def chapter_notes(self, chapter_id: int) -> list[SavedNotes]:
+        """Notes attached to a chapter, newest first. Callers check who may see the chapter."""
+        with self.db.connect() as conn:
+            rows = conn.execute(
+                "SELECT id, owner_kind, session_id, chapter_id, created_at, model, json FROM notes"
+                " WHERE chapter_id = ? AND status = 'ready' ORDER BY id DESC",
+                (chapter_id,),
+            ).fetchall()
+        out: list[SavedNotes] = []
+        for row in rows:
+            stored = json.loads(row["json"])
+            out.append(
+                SavedNotes(
+                    id=row["id"],
+                    owner_kind=row["owner_kind"],
+                    session_id=row["session_id"],
+                    chapter_id=row["chapter_id"],
+                    created_at=row["created_at"],
+                    model=row["model"],
+                    notes=LessonNotes.model_validate(stored["notes"]),
+                    dropped_points=int(stored.get("dropped_points", 0)),
+                )
+            )
+        return out
+
+    def setting(self, key: str) -> str | None:
+        with self.db.connect() as conn:
+            row = conn.execute("SELECT value FROM server_settings WHERE key = ?", (key,)).fetchone()
+        return str(row["value"]) if row else None
+
+    def set_setting(self, key: str, value: str) -> None:
+        with self.db.connect() as conn:
+            conn.execute(
+                "INSERT INTO server_settings (key, value, updated_at) VALUES (?, ?, ?)"
+                " ON CONFLICT(key) DO UPDATE SET value = excluded.value,"
+                " updated_at = excluded.updated_at",
+                (key, value, now_iso()),
+            )
+
+    def append_chunks(self, chapter_id: int, source: str, texts: list[str]) -> list[Chunk]:
+        """Adds text to the end of a chapter (a student's recording transcript)."""
+        with self.db.connect() as conn:
+            (start,) = conn.execute(
+                "SELECT COALESCE(MAX(position) + 1, 0) FROM chunks WHERE chapter_id = ?",
+                (chapter_id,),
+            ).fetchone()
+            ids = [
+                conn.execute(
+                    "INSERT INTO chunks (chapter_id, source, page, position, text)"
+                    " VALUES (?, ?, NULL, ?, ?)",
+                    (chapter_id, source, start + i, text),
+                ).lastrowid
+                for i, text in enumerate(texts)
+            ]
+        return [
+            Chunk(id=int(i or 0), source="transcript", page=None, text=t)
+            for i, t in zip(ids, texts, strict=True)
+        ]
+
+    # ---- sign lexicon ----
+
+    def sign_clips(self, language: str) -> list[SignClip]:
+        with self.db.connect() as conn:
+            rows = conn.execute(
+                "SELECT id, language, gloss, verified_at FROM sign_lexicon"
+                " WHERE language = ? ORDER BY gloss",
+                (language,),
+            ).fetchall()
+        return [SignClip(**dict(r), url=f"/api/sign/clips/{r['id']}") for r in rows]
+
+    def sign_clip_file(self, clip_id: int) -> tuple[str, str] | None:
+        with self.db.connect() as conn:
+            row = conn.execute(
+                "SELECT stored_name, media_type FROM sign_lexicon WHERE id = ?", (clip_id,)
+            ).fetchone()
+        return (row["stored_name"], row["media_type"]) if row else None
+
+    def save_sign_clip(
+        self, language: str, gloss: str, stored_name: str, media_type: str
+    ) -> tuple[SignClip, str | None]:
+        """Adds or replaces the clip for a gloss; returns it and the replaced file's name."""
+        with self.db.connect() as conn:
+            old = conn.execute(
+                "SELECT stored_name FROM sign_lexicon WHERE language = ? AND gloss = ?",
+                (language, gloss),
+            ).fetchone()
+            conn.execute(
+                "INSERT INTO sign_lexicon (language, gloss, stored_name, media_type, verified_at)"
+                " VALUES (?, ?, ?, ?, ?) ON CONFLICT(language, gloss) DO UPDATE SET"
+                " stored_name = excluded.stored_name, media_type = excluded.media_type,"
+                " verified_at = excluded.verified_at",
+                (language, gloss, stored_name, media_type, now_iso()),
+            )
+        clip = next(c for c in self.sign_clips(language) if c.gloss == gloss)
+        return clip, (str(old["stored_name"]) if old else None)
+
+    def delete_sign_clip(self, clip_id: int) -> str | None:
+        with self.db.connect() as conn:
+            row = conn.execute(
+                "SELECT stored_name FROM sign_lexicon WHERE id = ?", (clip_id,)
+            ).fetchone()
+            conn.execute("DELETE FROM sign_lexicon WHERE id = ?", (clip_id,))
+        return str(row["stored_name"]) if row else None
+
+    def prune_expired_logins(self) -> int:
+        with self.db.connect() as conn:
+            cursor = conn.execute(
+                "DELETE FROM teacher_sessions WHERE expires_at <= ?", (now_iso(),)
+            )
+        return int(cursor.rowcount)
+
+    def end_stale_live_sessions(self, *, max_age_hours: int = 24) -> int:
+        cutoff = (datetime.now(UTC) - timedelta(hours=max(1, max_age_hours))).isoformat(
+            timespec="seconds"
+        )
+        with self.db.connect() as conn:
+            rows = conn.execute(
+                "SELECT id, chapter_id FROM sessions WHERE status = 'live' AND started_at <= ?",
+                (cutoff,),
+            ).fetchall()
+            for row in rows:
+                self._finish(conn, row["id"], row["chapter_id"])
+        return len(rows)

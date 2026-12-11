@@ -6,8 +6,10 @@ requires-python = ">=3.12"
 dependencies = [
     "argon2-cffi>=25.1.0",
     "av>=18,<19",
+    "cryptography>=46",
     "fastapi>=0.167.0",
     "faster-whisper>=1.2.1",
+    "opencv-python-headless>=5.1.0.95",
     "pydantic-settings>=2.16.4",
     "pymupdf>=2.2",
     "pypdf>=7.3.1",

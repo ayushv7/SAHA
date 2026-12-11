@@ -153,6 +153,18 @@ h3 {
   padding-block: var(--space-2);
 }
 
+/* ---------- Original text beside a machine translation ---------- */
+.chunk-original {
+  margin-block: calc(-1 * var(--space-2)) var(--space-4);
+  border-left: 2px solid var(--rule);
+  padding-left: var(--space-3);
+}
+.chunk-original summary {
+  cursor: pointer;
+  color: var(--slate);
+  min-height: 24px;
+}
+
 /* ---------- Margin notes for citations in the source view ---------- */
 .chunk-row {
   display: grid;

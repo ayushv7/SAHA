@@ -15,7 +15,7 @@ from pydantic import BaseModel, ValidationError
 
 from saha_server.config import Settings
 from saha_server.schemas import Chunk, QuizQuestion
-from saha_server.tutor_retrieval import sanitize_untrusted_passage
+from saha_server.tutor_retrieval import answer_grounding_ratio, sanitize_untrusted_passage
 from saha_server.ulr import UlrDocument
 
 log = logging.getLogger(__name__)
@@ -126,7 +126,8 @@ def _validated_question(
     valid_pages: set[int],
 ) -> QuizQuestion | None:
     clean_opts = [" ".join(o.split()).strip() for o in options if o and o.strip()]
-    if len(clean_opts) != 4 or len(set(clean_opts)) != 4:
+    lower_opts = {o.casefold() for o in clean_opts}
+    if len(clean_opts) != 4 or len(lower_opts) != 4:
         return None
     if not (0 <= answer_index < 4):
         return None
@@ -144,6 +145,16 @@ def _validated_question(
         hint=hint,
         origin=origin,  # type: ignore[arg-type]
     )
+
+
+def validate_question_grounding(question: QuizQuestion, chunks: Sequence[Chunk]) -> bool:
+    """Verify the question's explanation and correct answer are supported by the cited page."""
+    pdf_chunks = [c for c in chunks if c.source == "pdf"]
+    if not pdf_chunks:
+        return True
+    on_page = [c for c in pdf_chunks if c.page == question.page] or pdf_chunks
+    evidence = f"{question.explanation} {question.options[question.answer_index]}"
+    return answer_grounding_ratio(evidence, question.prompt, on_page) >= 0.35
 
 
 def generate_ulr_questions(
@@ -337,6 +348,27 @@ def generate_local_llm_questions(
             origin="generated-local",
             valid_pages=valid_pages,
         )
-        if q is not None:
+        if q is not None and validate_question_grounding(q, pdf_chunks):
             out.append(q)
     return out
+
+
+def generate_chapter_quiz(
+    ulr: UlrDocument | None,
+    chunks: Sequence[Chunk],
+    *,
+    settings: Settings,
+    pdf_sha256: str = "",
+    max_questions: int = 5,
+) -> tuple[list[QuizQuestion], str, str | None]:
+    """Generate derived chapter MCQs using local LLM when enabled, grounded in ULR fallback."""
+    if settings.tutor == "ollama":
+        llm_questions = generate_local_llm_questions(
+            chunks, settings=settings, pdf_sha256=pdf_sha256, max_questions=max_questions
+        )
+        if llm_questions:
+            return (llm_questions, "generated-local", settings.ollama_model)
+    ulr_questions = generate_ulr_questions(
+        ulr, chunks, pdf_sha256=pdf_sha256, max_questions=max_questions
+    )
+    return (ulr_questions, "generated-ulr", None)

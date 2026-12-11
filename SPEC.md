@@ -36,7 +36,7 @@ Offline-first, AI-assisted, preference-adaptive accessible learning platform for
 
 - Simulated is fine; misrepresented is not. Label simulated providers (`simulated=True`), local models (`simulated=False`), cached fallback, and online cloud models explicitly in UI and docs.
 - Generated ULR outlines, caption-inferred diagram relationships, and generated MCQs must be marked as derived/generated; uncertain OCR or `< 0.80` diagram confidences are flagged for review.
-- Offline AI = cached or school-server local model only; ISL = verified pre-recorded clips only; Braille = compatible external hardware only. No testimonials, fake school logos, or user counts.
+- Offline AI = cached or school-server local model only; trusted ISL = verified pre-recorded clips; the experimental machine sign view is always labelled "Experimental sign view (machine-generated) — may be inaccurate" and never called an interpreter or translation; Braille = compatible external hardware only. No testimonials, fake school logos, or user counts.
 
 ## Design & Accessibility (WCAG 2.2 AA)
 
@@ -54,7 +54,7 @@ Offline-first, AI-assisted, preference-adaptive accessible learning platform for
 
 ## Servers
 
-- Student server (`:8000`, open on the LAN): student app + read/join/quiz-attempt/tutor APIs only. Teacher routes do not exist on `:8000`.
+- Student server (`:8000`, open on the LAN): student app + read/join/quiz-attempt/tutor APIs, plus a student's own documents and recordings (private to the device's anonymous cookie). Teacher routes do not exist on `:8000`.
 - Teacher server (`:8001`): separate teacher console app + write APIs (upload, sessions, transcript correction, diagram verification, class insights). PIN login set on first run (minimum 6 digits, argon2 hash, httpOnly SameSite=Strict cookie, CSRF token, rate-limited login, 8-hour expiry).
 - Both share one SQLite database in WAL mode via a shared volume; teacher endpoints never run on `:8000`.
 
@@ -62,3 +62,11 @@ Offline-first, AI-assisted, preference-adaptive accessible learning platform for
 
 - ESLint + Prettier + TypeScript strict (`no any`); Ruff + pytest on the server (`no assert` in server app code; SQL exclusively inside `repository.py`; append-only migrations).
 - Tests across Vitest + axe, pytest (including mocked local AI/Whisper/OCR/security isolation tests), and Playwright E2E journeys.
+
+## Team update, 12 Dec 2026 (Spec2 §0)
+
+- Pointer narration: speaks role, name and state under the pointer (ALO `pointer-narration`, on for Non-visual; Alt+Shift+P; never in `aria-live`).
+- My documents: students upload PDFs, photos, DOCX or TXT; OCR with installed Tesseract packs; non-English text is machine-translated to English by the local model with the original one click away; private to the uploading device; retention and teacher bulk delete.
+- Record → notes: teacher class notes and private student recordings, transcribed by local Whisper (audio not kept); notes cite transcript lines and ungrounded points are dropped; labelled "AI notes from the recording — check against the transcript".
+- Experimental sign view: finished caption lines only, gloss by the local model (or English word order), teacher-verified lexicon clips, fingerspelling otherwise; ISL by default, ASL selectable; off until the learner turns it on.
+- Local AI by default (Ollama `qwen3.5:4b-q4_K_M`, `think: false`, one priority gate per server); cloud models are opt-in only and never a silent fallback.

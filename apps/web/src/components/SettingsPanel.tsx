@@ -136,6 +136,30 @@ const LESSON_VIEWS: { value: LessonMode | ''; label: string }[] = [
   { value: 'steps', label: 'Step by step' },
 ];
 
+/** Which sign language the experimental sign view uses; by default, the school's choice. */
+function SignLanguageSetting() {
+  const id = useId();
+  const signLanguage = useSettings((s) => s.signLanguage);
+  const update = useSettings((s) => s.update);
+  return (
+    <div className="field">
+      <label htmlFor={`${id}-sign`}>Sign language for the experimental sign view</label>
+      <select
+        id={`${id}-sign`}
+        value={signLanguage ?? ''}
+        onChange={(e) => {
+          const value = e.target.value;
+          update({ signLanguage: value === 'isl' || value === 'asl' ? value : null });
+        }}
+      >
+        <option value="">School default</option>
+        <option value="isl">Indian Sign Language (ISL)</option>
+        <option value="asl">American Sign Language (ASL)</option>
+      </select>
+    </div>
+  );
+}
+
 function LessonViewSetting() {
   const id = useId();
   const lessonMode = useSettings((s) => s.lessonMode);
@@ -294,6 +318,7 @@ export function SettingsPanel({ headingLevel = 2 }: { headingLevel?: 2 | 3 }) {
       <section aria-labelledby={`${id}-lessons`} className="form">
         <Heading id={`${id}-lessons`}>Lessons</Heading>
         <LessonViewSetting />
+        <SignLanguageSetting />
         <TypeOutSetting />
         <ReadAloudSettings />
       </section>

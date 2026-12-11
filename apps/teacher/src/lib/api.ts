@@ -1,4 +1,10 @@
 import type {
+  Chunk,
+  CloudFeature,
+  CloudStatus,
+  SavedNotes,
+  SignClip,
+  SignLanguage,
   AudioChunkResponse,
   AuthStatus,
   ChapterDetail,
@@ -6,9 +12,12 @@ import type {
   ChapterInsights,
   ChapterSummary,
   Overview,
+  QuizQuestion,
+  ReadinessResponse,
   ReviewItem,
   SessionStatus,
   SessionSummary,
+  TeacherChapterQuiz,
   TeacherHealth,
   TranscriptLine,
   UploadJobStatus,
@@ -75,6 +84,7 @@ const opt = (signal?: AbortSignal): RequestInit => (signal ? { signal } : {});
 
 export const api = {
   health: (signal?: AbortSignal) => request<TeacherHealth>('/api/teacher/health', opt(signal)),
+  ready: (signal?: AbortSignal) => request<ReadinessResponse>('/api/teacher/ready', opt(signal)),
   auth: (signal?: AbortSignal) => request<AuthStatus>('/api/teacher/auth', opt(signal)),
   setUp: (pin: string) => request<AuthStatus>('/api/teacher/auth/setup', json('POST', { pin })),
   logIn: (pin: string) => request<AuthStatus>('/api/teacher/auth/login', json('POST', { pin })),
@@ -134,6 +144,58 @@ export const api = {
     request<ChapterInsights>(`/api/teacher/insights/${chapterId}`, opt(signal)),
   uploadJob: (jobId: string, signal?: AbortSignal) =>
     request<UploadJobStatus>(`/api/teacher/chapters/jobs/${jobId}`, opt(signal)),
+  classNotes: (sessionId: number, cloud = false) =>
+    request<SavedNotes>(`/api/teacher/sessions/${sessionId}/notes${cloud ? '?cloud=true' : ''}`, {
+      method: 'POST',
+    }),
+  cloud: (signal?: AbortSignal) => request<CloudStatus>('/api/teacher/cloud', opt(signal)),
+  setCloudKey: (apiKey: string | null) =>
+    request<CloudStatus>('/api/teacher/cloud/key', json('PUT', { api_key: apiKey })),
+  cloudModels: () => request<string[]>('/api/teacher/cloud/models'),
+  setCloudModel: (model: string) =>
+    request<CloudStatus>('/api/teacher/cloud/model', json('PUT', { model })),
+  setCloudFeature: (feature: CloudFeature, enabled: boolean, disclosureAccepted: boolean) =>
+    request<CloudStatus>(
+      `/api/teacher/cloud/features/${feature}`,
+      json('PUT', { enabled, disclosure_accepted: disclosureAccepted }),
+    ),
+  studentRecording: (signal?: AbortSignal) =>
+    request<{ allowed: boolean }>('/api/teacher/settings/student-recording', opt(signal)),
+  setStudentRecording: (allowed: boolean) =>
+    request<{ allowed: boolean }>(
+      '/api/teacher/settings/student-recording',
+      json('PUT', { allowed }),
+    ),
+  signClips: (language: SignLanguage, signal?: AbortSignal) =>
+    request<SignClip[]>(`/api/teacher/sign-lexicon?language=${language}`, opt(signal)),
+  addSignClip: (language: SignLanguage, gloss: string, clip: File) => {
+    const form = new FormData();
+    form.set('language', language);
+    form.set('gloss', gloss);
+    form.set('clip', clip);
+    return request<SignClip>('/api/teacher/sign-lexicon', { method: 'POST', body: form });
+  },
+  deleteSignClip: (id: number) =>
+    request<{ deleted: number }>(`/api/teacher/sign-lexicon/${id}`, { method: 'DELETE' }),
+  reviewChunks: (chapterId: number, signal?: AbortSignal) =>
+    request<Chunk[]>(`/api/teacher/chapters/${chapterId}/review`, opt(signal)),
+  correctChunk: (chapterId: number, chunkId: number, text: string) =>
+    request<Chunk>(`/api/teacher/chapters/${chapterId}/chunks/${chunkId}`, json('PUT', { text })),
+  studentDocuments: (signal?: AbortSignal) =>
+    request<{ count: number }>('/api/teacher/student-documents', opt(signal)),
+  deleteStudentDocuments: () =>
+    request<{ deleted: number }>('/api/teacher/student-documents', { method: 'DELETE' }),
+  deleteChapter: (chapterId: number) =>
+    request<{ deleted: number }>(`/api/teacher/chapters/${chapterId}`, { method: 'DELETE' }),
+  generateQuiz: (chapterId: number) =>
+    request<TeacherChapterQuiz>(`/api/teacher/chapters/${chapterId}/quiz/generate`, {
+      method: 'POST',
+    }),
+  verifyQuiz: (chapterId: number, questions: QuizQuestion[]) =>
+    request<TeacherChapterQuiz>(
+      `/api/teacher/chapters/${chapterId}/quiz`,
+      json('PUT', { questions, verified: true }),
+    ),
 };
 
 function waitMs(ms: number): Promise<void> {

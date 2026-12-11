@@ -202,6 +202,10 @@ fieldset {
   border-left-color: var(--orange);
   background: var(--orange-wash);
 }
+.status--warning {
+  border-left-color: var(--orange);
+  background: var(--orange-wash);
+}
 .status--success {
   border-left-color: var(--teal);
   background: var(--teal-wash);
@@ -1150,4 +1154,70 @@ mark.spoken {
   stroke: #000;
   stroke-width: 2;
   stroke-dasharray: none;
+}
+
+/* Open and Delete side by side in "My documents". */
+.doc-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+}
+
+/* "Record this lesson": a persistent, visible recording indicator. */
+.record-lesson__live {
+  color: var(--orange);
+  font-weight: 700;
+}
+
+/* Experimental sign view: beside captions, never over them. */
+.sign-view__label {
+  border-left: 3px solid var(--orange);
+  padding-left: var(--space-3);
+}
+.sign-view__stage video {
+  width: 100%;
+  max-width: 24rem;
+}
+.sign-view__letter {
+  font-size: calc(var(--step--1) * 4);
+  font-weight: 700;
+  margin: 0;
+}
+
+/* Pages as printed, with invisible hover regions for reading aloud. */
+.page-view {
+  display: grid;
+  gap: var(--space-5);
+}
+.page-view__sheet {
+  position: relative;
+  max-width: 56rem;
+  border: 1px solid var(--rule);
+  background: var(--sheet);
+}
+.page-view__sheet img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.page-view__regions {
+  position: absolute;
+  inset: 0;
+}
+.page-view__region {
+  position: absolute;
+  border-radius: 2px;
+}
+.page-view__region--sentence:hover {
+  background: var(--teal-wash);
+  mix-blend-mode: multiply;
+}
+.page-view__region--diagram {
+  outline: 2px dashed var(--teal);
+  outline-offset: 2px;
+}
+.page-view__region--diagram:hover {
+  background: var(--teal-wash);
+  mix-blend-mode: multiply;
 }

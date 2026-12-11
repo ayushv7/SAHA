@@ -8,6 +8,7 @@ from fpdf import FPDF
 
 from saha_server.app import create_student_app
 from saha_server.config import REPO_ROOT
+from saha_server.db import CURRENT_SCHEMA_VERSION
 from tests.conftest import CHAPTER_PDF, make_settings, upload_chapter
 
 ANSWER_FILE = REPO_ROOT / "fixtures/tutor/electric-circuits.json"
@@ -66,4 +67,4 @@ def test_migration_upgrades_a_version_one_database(tmp_path: Path) -> None:
     with TestClient(create_student_app(settings)) as client:
         assert client.get("/api/chapters/1/tutor").json()["answers"] == []
     with sqlite3.connect(settings.database_path) as conn:
-        assert conn.execute("PRAGMA user_version").fetchone() == (7,)
+        assert conn.execute("PRAGMA user_version").fetchone() == (CURRENT_SCHEMA_VERSION,)

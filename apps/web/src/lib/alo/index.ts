@@ -30,7 +30,10 @@ export type SupportId =
   | 'large-question'
   | 'text-feedback'
   | 'chunked-questions'
-  | 'reveal-options';
+  | 'reveal-options'
+  | 'pointer-narration'
+  | 'explore-by-touch'
+  | 'sign-view';
 
 export type Context = 'classroom' | 'chapter' | 'quiz';
 
@@ -142,6 +145,22 @@ export const SUPPORTS: Record<SupportId, SupportInfo> = {
     contexts: ['quiz'],
     pathways: ['focus'],
   },
+  'pointer-narration': {
+    label:
+      'Speak what is under the pointer (Alt+Shift+P). Turn off if you use NVDA, JAWS, VoiceOver or TalkBack.',
+    contexts: ['classroom', 'chapter', 'quiz'],
+    pathways: ['non-visual'],
+  },
+  'sign-view': {
+    label: 'Experimental sign view (machine-generated) beside the captions',
+    contexts: ['classroom'],
+    pathways: [],
+  },
+  'explore-by-touch': {
+    label: 'Explore by touch: drag a finger to hear items, double-tap to activate',
+    contexts: ['classroom', 'chapter', 'quiz'],
+    pathways: [],
+  },
 };
 
 export const SUPPORT_IDS = Object.keys(SUPPORTS) as SupportId[];
@@ -158,7 +177,17 @@ export interface AloInput {
     narrowScreen: boolean;
   };
   overrides: Partial<Record<SupportId, boolean>>;
+  /** Which profile level each override came from; named in "Why this is on". */
+  overrideLevels?: Partial<Record<SupportId, 'saved' | 'lesson' | 'session'>>;
+  /** Block counts from the lesson's ULR summary, when known. */
+  lesson?: { equations: number; figures: number; tables: number } | null;
+  /** What the learner is doing right now. */
+  task?: 'reading' | 'diagram' | 'quiz' | 'tutor' | 'classroom';
+  /** Quick feedback in this session. */
+  sessionFeedback?: { smallerChunks?: boolean };
 }
+
+const LEVEL_WORDS = { saved: '', lesson: ' for this lesson', session: ' until you close SAHA' };
 
 export interface Support {
   id: SupportId;
@@ -214,8 +243,19 @@ export function decideSupports(input: AloInput): Support[] {
       reasons.push('Your screen is small, so large captions help most here.');
     }
 
+    // Offered, never switched on for anyone: machine signing is unvalidated.
+    if (id === 'sign-view' && pathways.includes('deaf-hoh')) {
+      reasons.push(
+        'Off until you turn it on: machine-generated signing is experimental and may be wrong.',
+      );
+    }
+
     // Hard limits: a support the device or network cannot provide stays off.
-    if ((id === 'read-aloud' || id === 'audio-quiz') && !device.speechSynthesis && on) {
+    if (
+      (id === 'read-aloud' || id === 'audio-quiz' || id === 'pointer-narration') &&
+      !device.speechSynthesis &&
+      on
+    ) {
       on = false;
       reasons.push('Off: this device cannot read text aloud. Your screen reader still can.');
     }
@@ -231,11 +271,37 @@ export function decideSupports(input: AloInput): Support[] {
       }
     }
 
+    // Content-aware: the lesson's own blocks bring in the support that makes them accessible.
+    const lesson = input.lesson;
+    if (lesson && lesson.equations > 0 && id === 'key-terms' && pathways.includes('non-visual')) {
+      on = true;
+      reasons.push('This lesson has equations, so key terms are spelled out.');
+    }
+    if (lesson && lesson.figures > 0) {
+      if (id === 'vision-adapt' && pathways.includes('low-vision'))
+        reasons.push('This lesson has figures: context zoom keeps the overview.');
+      if (id === 'diagram-voice' && pathways.includes('non-visual'))
+        reasons.push('This lesson has figures: DiagramVoice describes them.');
+    }
+    if (
+      input.sessionFeedback?.smallerChunks &&
+      (id === 'step-sections' || id === 'chunked-lines')
+    ) {
+      on = true;
+      reasons.push('You asked for smaller chunks in this session.');
+    }
+    // Preserve the learning objective: simplified views sit beside the original text.
+    if ((id === 'concept-flow' || id === 'simpler-answers') && on) {
+      reasons.push('The original text stays one click away.');
+    }
+
+    // The learner has the final say.
     const override = overrides[id];
     const overridden = override !== undefined;
     if (overridden) {
       on = override;
-      reasons.push(override ? 'You turned this on.' : 'You turned this off.');
+      const level = LEVEL_WORDS[input.overrideLevels?.[id] ?? 'saved'];
+      reasons.push(override ? `You turned this on${level}.` : `You turned this off${level}.`);
     }
     return { id, label: info.label, on, reasons, overridden };
   });

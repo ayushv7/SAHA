@@ -1,5 +1,6 @@
 import json
 from collections import defaultdict
+from pathlib import Path
 
 from fastapi.testclient import TestClient
 
@@ -178,3 +179,62 @@ def test_ocr_cross_check_flags_low_confidence_and_mismatch(tmp_path) -> None:
     )
     assert extracted.origin == "ocr-checked"
     assert any(n.kind == "battery" and not n.verified for n in extracted.nodes)
+
+
+def test_diagram_preprocessing_optics_graphs_and_signature_guard(
+    teacher: TestClient, tmp_path: Path
+) -> None:
+    import pymupdf
+
+    settings = Settings(data_dir=tmp_path / "data", diagram="ocr")
+
+    def fake_optics_tsv(_png: bytes, _lang: str, _dpi: int, _t: float) -> str:
+        return (
+            "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext\n"
+            "5\t1\t1\t1\t1\t1\t10\t10\t80\t20\t85.0\tConvex\n"
+            "5\t1\t1\t1\t1\t2\t95\t10\t50\t20\t85.0\tlens\n"
+            "5\t1\t1\t1\t2\t1\t10\t40\t80\t20\t82.0\tIncident\n"
+            "5\t1\t1\t1\t2\t2\t95\t40\t40\t20\t82.0\tray\n"
+        )
+
+    # Create a real small PNG image via PyMuPDF to exercise grayscale upscaling preprocessing.
+    pix = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 200, 120), False)
+    pix.set_rect(pix.irect, (240, 240, 240))
+    tiny_png = bytes(pix.tobytes("png"))
+
+    optics = analyze_diagram_image(
+        tiny_png,
+        diagram_id="optics-1",
+        title="Converging lens",
+        page=3,
+        settings=settings,
+        ocr_runner=fake_optics_tsv,
+    )
+    assert optics.domain == "optics"
+    assert {n.kind for n in optics.nodes} == {"lens", "ray"}
+
+    def fake_graph_tsv(_png: bytes, _lang: str, _dpi: int, _t: float) -> str:
+        return (
+            "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext\n"
+            "5\t1\t1\t1\t1\t1\t10\t10\t80\t20\t85.0\tX-axis\n"
+            "5\t1\t1\t1\t2\t1\t10\t40\t80\t20\t82.0\tPoint A\n"
+        )
+
+    graph = analyze_diagram_image(
+        tiny_png,
+        diagram_id="graph-1",
+        title="V-I Graph",
+        page=2,
+        settings=settings,
+        ocr_runner=fake_graph_tsv,
+    )
+    assert graph.domain == "graph"
+    assert {n.kind for n in graph.nodes} == {"axis", "point"}
+
+    ch = upload_chapter(teacher, notes=False)
+    bad_img = teacher.post(
+        f"/api/teacher/chapters/{ch['id']}/diagrams/analyze",
+        data={"page": "1"},
+        files={"image": ("spoof.png", b"NOTAPNG", "image/png")},
+    )
+    assert bad_img.status_code == 422

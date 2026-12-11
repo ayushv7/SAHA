@@ -55,13 +55,26 @@ describe('DiagramVoice', () => {
 
     await user.keyboard('{ArrowRight}{ArrowRight}');
     expect(live()).toHaveTextContent(
-      /^Warning: this label has not been checked by a teacher\. Resistor R2/,
+      /^Unverified label — please confirm with a teacher or peer\. Resistor R2/,
     );
     expect(screen.getByText(/Label not checked by a teacher/)).toBeInTheDocument();
 
     await user.keyboard('{Home}');
     expect(live()).toHaveTextContent(/^Cell\./);
     await expectNoAxeViolations();
+  });
+
+  it('gives pointer narration the same description as the keyboard, warning included', async () => {
+    const canvas = await openDiagram();
+    const spoken = [...canvas.querySelectorAll('[data-narration]')].map((g) =>
+      g.getAttribute('data-narration'),
+    );
+    expect(spoken).toContainEqual(expect.stringMatching(/^Cell\. At the middle left\./));
+    expect(spoken).toContainEqual(
+      expect.stringMatching(
+        /^Unverified label — please confirm with a teacher or peer\. Resistor R2/,
+      ),
+    );
   });
 
   it('gives details with a citation on Enter and leaves on Escape', async () => {

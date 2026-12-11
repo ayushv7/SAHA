@@ -31,7 +31,7 @@ function Quiz({
   const closeCitation = useCitation((s) => s.close);
   const id = useId();
   const attempts = useAttempts(chapter.id);
-  const supports = useSupports('quiz', masterySummary(quiz.questions, attempts));
+  const supports = useSupports('quiz', masterySummary(quiz.questions, attempts), chapter.id);
   const short = !topic && supports.on('short-quiz');
   // Choose the short quiz from the attempts saved when the page opened, then keep it fixed,
   // so answering does not reshuffle the questions.
@@ -59,6 +59,7 @@ function Quiz({
           {bundle.from === 'device'
             ? 'Offline: using the quiz saved on this device.'
             : 'Saved on this device, so it works offline.'}
+          {quiz.source_label ? ` · ${quiz.source_label}` : ''}
         </p>
       </PageHeader>
       {questions.length === 0 ? (
@@ -84,7 +85,9 @@ function Quiz({
               revealOptions={supports.on('reveal-options')}
               noTimer={supports.on('no-motion') || supports.on('short-quiz')}
               checkpoints={supports.on('reveal-options')}
-              resultsExtra={<WhyThisIsOn supports={supports.inContext} open />}
+              resultsExtra={
+                <WhyThisIsOn supports={supports.inContext} open lessonId={chapter.id} />
+              }
               chapterId={chapter.id}
               questions={questions}
               allQuestions={quiz.questions}
@@ -104,7 +107,7 @@ function Quiz({
                 />
               )}
             </section>
-            <WhyThisIsOn supports={supports.inContext} />
+            <WhyThisIsOn supports={supports.inContext} lessonId={chapter.id} />
           </aside>
         </div>
       )}

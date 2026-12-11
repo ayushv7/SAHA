@@ -58,8 +58,10 @@ Each hard capability sits behind an interface. The provider is chosen in `apps/s
 | ULR & OCR       | Same pipeline on all uploads                          | PyMuPDF extraction + local Tesseract OCR (`eng`/`hin`/`eng+hin`) on scanned pages only + SQLite cache (see [docs/ULR_AND_OCR.md](docs/ULR_AND_OCR.md))                        |
 | Storage         | SQLite WAL + IndexedDB + Workbox PWA (real)           | Multi-school sync planned                                                                                                                                                     |
 
-Honesty rules (SPEC.md): offline AI is cached or local only; ISL means pre-recorded clips only;
-Braille needs compatible hardware. There are no testimonials, logos or user numbers.
+Honesty rules (SPEC.md): offline AI is cached or local only; trusted ISL means pre-recorded clips; the
+**experimental sign view** is machine-generated, labelled "may be inaccurate", never called an interpreter,
+and unvalidated by Deaf signers; Braille needs compatible hardware. There are no testimonials, logos or
+user numbers. Implementation status, with evidence for each feature: [docs/STATUS.md](docs/STATUS.md).
 
 ## Two servers
 

@@ -3,7 +3,26 @@ import type { ChunkSource, ProviderStatus } from './api';
 export type AnswerMode = 'standard' | 'simpler' | 'example' | 'steps';
 
 /** Where an answer came from; shown as a badge on every answer. */
-export type AnswerOrigin = 'cached' | 'local-model' | 'cloud';
+export type AnswerOrigin = 'cached' | 'local-model' | 'cloud' | 'demo';
+
+/** Allowlisted deterministic tutoring tool actions validated on the server. */
+export type TutorToolName =
+  | 'search_lesson'
+  | 'open_lesson_section'
+  | 'explore_diagram'
+  | 'simplify_explanation'
+  | 'read_aloud'
+  | 'generate_quiz';
+
+export interface TutorToolAction {
+  tool: TutorToolName;
+  label: string;
+  page?: number | null;
+  chunk_id?: number | null;
+  diagram_id?: string | null;
+  query?: string | null;
+  mode?: AnswerMode | null;
+}
 
 /** An exact span of a chapter chunk: text.slice(start, end). */
 export interface Citation {
@@ -47,6 +66,7 @@ export type TutorResult =
       sentences: AnswerSentence[];
       availableModes: AnswerMode[];
       retrieval: RetrievalTrace;
+      suggestedActions?: TutorToolAction[];
     }
   | {
       kind: 'no-answer';
@@ -63,6 +83,8 @@ export type TutorEvent =
 export interface AskOptions {
   mode?: AnswerMode;
   signal?: AbortSignal;
+  diagramId?: string | null;
+  followUpContext?: string | null;
   /**
    * Simulated providers only: pause between streamed words, so pre-written answers appear at
    * reading pace. 0 sends the whole answer at once.

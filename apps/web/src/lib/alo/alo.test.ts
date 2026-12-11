@@ -26,7 +26,14 @@ describe('ALO', () => {
   it.each<[AloInput['pathways'][number], SupportId[]]>([
     [
       'non-visual',
-      ['announce-lines', 'read-aloud', 'diagram-voice', 'audio-quiz', 'voice-question'],
+      [
+        'announce-lines',
+        'read-aloud',
+        'diagram-voice',
+        'audio-quiz',
+        'voice-question',
+        'pointer-narration',
+      ],
     ],
     ['low-vision', ['large-captions', 'caption-zoom', 'vision-adapt', 'large-question']],
     [
@@ -110,6 +117,8 @@ describe('ALO', () => {
       'text-feedback',
       'chunked-questions',
       'reveal-options',
+      'pointer-narration',
+      'explore-by-touch',
     ]);
   });
 
@@ -131,7 +140,7 @@ describe('ALO quiz rules for every pathway', () => {
       .map((s) => s.id);
 
   it.each<[AloInput['pathways'][number], SupportId[]]>([
-    ['non-visual', ['audio-quiz']],
+    ['non-visual', ['audio-quiz', 'pointer-narration']],
     ['low-vision', ['large-question']],
     ['deaf-hoh', ['text-feedback']],
     ['reading', ['key-terms', 'simpler-answers', 'chunked-questions']],

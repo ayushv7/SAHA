@@ -318,12 +318,12 @@ def _find_quote_span(chunk_text: str, quote: str) -> tuple[int, int] | None:
     cleaned = " ".join(quote.split()).strip()
     if len(cleaned) < 4:
         return None
-    idx = chunk_text.find(cleaned)
-    if idx == -1:
-        idx = chunk_text.lower().find(cleaned.lower())
-    if idx == -1:
+    # PDF text breaks lines mid-sentence: any run of whitespace matches any other.
+    pattern = r"\s+".join(re.escape(word) for word in cleaned.split(" "))
+    found = re.search(pattern, chunk_text) or re.search(pattern, chunk_text, re.IGNORECASE)
+    if found is None:
         return None
-    q_end = idx + len(cleaned)
+    idx, q_end = found.span()
     spans = sentence_spans(chunk_text)
     overlapping = [s for s in spans if s.start < q_end and s.end > idx]
     if len(overlapping) == 1:
@@ -373,7 +373,10 @@ def validate_model_citation(
                 False,
             )
 
-    # Fall back to term-overlap matching inside ONLY the cited DB passage.
+    # A quote the passage does not contain is fabricated: never rescue it by word overlap.
+    if quote.strip():
+        return (None, False)
+    # No quote given: term-overlap matching inside ONLY the cited DB passage.
     fallback = cite_sentence(sentence_text, [chunk])
     return (fallback, False)
 
@@ -490,7 +493,9 @@ _INJECTION_PATTERNS = re.compile(
 def sanitize_untrusted_passage(text: str) -> str:
     """Neutralize prompt-injection directives inside uploaded PDF/notes before prompting an LLM."""
     cleaned_lines: list[str] = []
-    for line in text.splitlines():
+    # Per sentence, not per line: chunks join lines, and one injected sentence must not wipe the
+    # facts around it.
+    for line in re.split(r"(?<=[.!?])\s+|\n", text):
         if _INJECTION_PATTERNS.search(line):
             cleaned_lines.append("[untrusted instruction removed]")
         else:

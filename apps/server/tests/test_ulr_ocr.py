@@ -471,3 +471,72 @@ def test_fixture_ncert_pdf_and_legacy_ulr_fallback(
     assert [p["page"] for p in ulr["pages"]] == [1, 2, 3]
     assert ulr["sections"]
     assert all(chunk["page"] in {1, 2, 3} for chunk in chapter["chunks"])
+
+
+def test_upload_magic_byte_validation_and_chapter_delete(
+    student: TestClient, teacher: TestClient
+) -> None:
+    # Spoofed PDF extension carrying HTML/script payload is rejected cleanly.
+    fake_pdf = teacher.post(
+        "/api/teacher/chapters",
+        data={"subject": "Science", "title": "Spoofed"},
+        files={"pdf": ("spoof.pdf", b"<html><script>alert(1)</script></html>", "application/pdf")},
+    )
+    assert fake_pdf.status_code == 422
+    assert "signature" in fake_pdf.json()["detail"].lower()
+
+    # Spoofed PNG image header is rejected cleanly.
+    fake_png = teacher.post(
+        "/api/teacher/chapters",
+        data={"subject": "Science", "title": "Fake PNG"},
+        files={"pdf": ("scan.png", b"NOTAPNGDATA", "image/png")},
+    )
+    assert fake_png.status_code == 422
+
+    # Notes containing binary NUL bytes are rejected cleanly.
+    valid_pdf = _make_ncert_style_pdf()
+    binary_notes = teacher.post(
+        "/api/teacher/chapters",
+        data={"subject": "Science", "title": "Bad Notes"},
+        files={
+            "pdf": ("good.pdf", valid_pdf, "application/pdf"),
+            "notes": ("bad.md", b"hello\x00world", "text/markdown"),
+        },
+    )
+    assert binary_notes.status_code == 422
+
+    # Valid upload stores files on disk, and DELETE removes chapter + unlinks files.
+    created = teacher.post(
+        "/api/teacher/chapters",
+        data={"subject": "Science", "title": "Disposable", "educational_level": "Class 9"},
+        files={"pdf": ("dispose.pdf", valid_pdf, "application/pdf")},
+    )
+    assert created.status_code == 201
+    ch = created.json()
+    assert student.get(f"/api/chapters/{ch['id']}/ulr").json()["educational_level"] == "Class 9"
+    files_dir = student.app.state.settings.files_dir
+    assert len(list(files_dir.iterdir())) == 1
+
+    deleted = teacher.delete(f"/api/teacher/chapters/{ch['id']}")
+    assert deleted.status_code == 200
+    assert student.get(f"/api/chapters/{ch['id']}").status_code == 404
+    assert list(files_dir.iterdir()) == []
+
+
+@pytest.mark.skipif(shutil.which("tesseract") is None, reason="Tesseract binary not installed")
+def test_textbook_page_png_upload_runs_ocr_and_preserves_image(
+    student: TestClient, teacher: TestClient
+) -> None:
+    raw_png = DEMO_TEXTBOOK_PNG.read_bytes()
+    uploaded = teacher.post(
+        "/api/teacher/chapters",
+        data={"subject": "English", "title": "Page Scan", "educational_level": "Class 10"},
+        files={"pdf": ("page1.png", raw_png, "image/png")},
+    )
+    assert uploaded.status_code == 201, uploaded.text
+    chapter = uploaded.json()
+    assert chapter["ulr_summary"]["ocr_pages"] == 1
+    assert any(chunk["page"] == 1 and chunk["text"] for chunk in chapter["chunks"])
+    downloaded = student.get(chapter["files"][0]["url"])
+    assert downloaded.status_code == 200
+    assert downloaded.content == raw_png

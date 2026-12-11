@@ -1,8 +1,11 @@
-import type { AnswerMode, AnswerOrigin } from './tutor';
+import type { AnswerMode, AnswerOrigin, TutorToolAction } from './tutor';
 
 /** Wire types shared by the web client and the FastAPI server (snake_case mirrors the JSON). */
 
+export type AppEnvironment = 'development' | 'test' | 'production';
 export type ProviderKind = 'speech' | 'tutor' | 'diagram';
+export type DiagnosticProviderKind = 'speech' | 'tutor' | 'diagram' | 'ocr';
+export type ProviderState = 'healthy' | 'degraded' | 'unavailable' | 'simulated';
 
 export interface ProviderStatus {
   kind: ProviderKind;
@@ -11,11 +14,33 @@ export interface ProviderStatus {
   simulated: boolean;
 }
 
+export interface ProviderDiagnostic {
+  kind: DiagnosticProviderKind;
+  name: string;
+  state: ProviderState;
+  simulated: boolean;
+  detail?: string | null;
+}
+
+export interface DatabaseHealth {
+  ok: boolean;
+  schema_version: number;
+  integrity: string;
+}
+
 export interface HealthResponse {
   status: 'ok';
   /** LAN IPv4 address of the school server, used to build join links for other devices. */
   lan_host: string;
   providers: ProviderStatus[];
+  environment?: AppEnvironment;
+}
+
+export interface ReadinessResponse {
+  status: 'healthy' | 'degraded' | 'unavailable';
+  environment: AppEnvironment;
+  database: DatabaseHealth;
+  providers: ProviderDiagnostic[];
 }
 
 export interface ChapterSummary {
@@ -44,6 +69,13 @@ export interface Chunk {
   /** 1-based PDF page, or null for notes and transcripts. */
   page: number | null;
   text: string;
+  /** Set when `text` is a machine translation: the source text and its language name. */
+  original?: string | null;
+  original_lang?: string | null;
+  /** A number, unit or formula did not survive translation; check against the original. */
+  needs_review?: boolean;
+  /** "Local model" or "Cloud · online (Groq)". */
+  translated_by?: string | null;
 }
 
 export interface TranscriptLine {
@@ -215,6 +247,7 @@ export interface UlrDocument {
   chapter_id?: number | null;
   subject: string;
   title: string;
+  educational_level?: string | null;
   pdf_sha256: string;
   original_filename: string;
   original_file_preserved: boolean;
@@ -235,7 +268,7 @@ export interface UlrDocument {
 export interface UploadJobStatus {
   job_id: string;
   status: 'queued' | 'processing' | 'done' | 'error';
-  stage: 'queued' | 'reading' | 'ocr' | 'structuring' | 'saving' | 'done' | 'error';
+  stage: 'queued' | 'reading' | 'ocr' | 'structuring' | 'translating' | 'saving' | 'done' | 'error';
   current_page: number;
   total_pages: number;
   ocr_pages: number;
@@ -243,6 +276,17 @@ export interface UploadJobStatus {
   chapter_id?: number | null;
   chapter?: ChapterDetail | null;
   error?: string | null;
+}
+
+/** What the student server accepts for "My documents". */
+export interface StudentDocumentOptions {
+  enabled: boolean;
+  /** Installed Tesseract packs, e.g. ["eng", "hin"]; "auto" uses all of them. */
+  ocr_languages: string[];
+  translation: boolean;
+  /** The school turned on Groq translation; the student may choose it per upload. */
+  cloud_translation?: boolean;
+  max_upload_bytes: number;
 }
 
 export interface ApiError {
@@ -318,6 +362,7 @@ export interface TutorAskResponse {
   reason: 'off-topic' | 'uncovered' | null;
   retrieval: TutorRetrievalTrace;
   fallback_reason: string | null;
+  suggested_actions?: TutorToolAction[];
 }
 
 export interface QuizQuestion {
@@ -336,6 +381,8 @@ export interface QuizQuestion {
 export interface Quiz {
   /** Empty when there is no quiz for the chapter. */
   questions: QuizQuestion[];
+  verified?: boolean | null;
+  source_label?: string | null;
 }
 
 export interface QuizAttempt {
@@ -434,6 +481,7 @@ export interface TeacherHealth {
   student_port: number;
   pin_set: boolean;
   speech?: ProviderStatus | null;
+  environment?: AppEnvironment;
 }
 
 export interface AudioChunkResponse {
@@ -487,4 +535,100 @@ export interface Overview {
   correct: number;
   live: SessionSummary | null;
   recent: ChapterSummary[];
+}
+
+export interface TeacherChapterQuiz {
+  chapter_id: number;
+  questions: QuizQuestion[];
+  origin: string;
+  verified: boolean;
+}
+
+/** AI notes from a recording (Spec2 §0.3). Each point cites the transcript lines behind it. */
+export type NoteKind = 'key_point' | 'definition' | 'formula' | 'example' | 'question' | 'action';
+
+export interface NotePoint {
+  kind: NoteKind;
+  text: string;
+  source_line_seqs: number[];
+}
+
+export interface LessonNotes {
+  title: string;
+  sections: { heading: string; points: NotePoint[] }[];
+}
+
+export interface SavedNotes {
+  id: number;
+  owner_kind: 'teacher' | 'student';
+  session_id: number | null;
+  chapter_id: number | null;
+  created_at: string;
+  model: string;
+  notes: LessonNotes;
+  dropped_points: number;
+}
+
+export interface RecordingOptions {
+  allowed: boolean;
+  whisper: boolean;
+  notes: boolean;
+}
+
+/** Experimental sign view (Spec2 §0.4). Machine-generated; never an interpretation. */
+export type SignLanguage = 'isl' | 'asl';
+
+export interface SignToken {
+  gloss: string;
+  /** No verified clip: show the word letter by letter. */
+  fingerspell: boolean;
+  clip_url?: string | null;
+}
+
+export interface SignGlossResponse {
+  language: SignLanguage;
+  tokens: SignToken[];
+  glossed_by: 'local-model' | 'word-order';
+}
+
+export interface SignOptions {
+  default_language: SignLanguage;
+  model: boolean;
+}
+
+export interface SignClip {
+  id: number;
+  language: SignLanguage;
+  gloss: string;
+  url: string;
+  verified_at: string;
+}
+
+/** Optional cloud model settings (teacher console). The key itself is never returned. */
+export type CloudFeature = 'translation' | 'notes';
+
+export interface CloudStatus {
+  configured: boolean;
+  key_last4: string | null;
+  model: string | null;
+  enabled: Record<CloudFeature, boolean>;
+  label: string;
+  log: { feature: string; enabled: boolean; by: string; at: number }[];
+}
+
+/** A PDF page as it looks, with regions that are read aloud on hover. Coordinates are 0–1. */
+export interface PageRegion {
+  kind: 'sentence' | 'diagram';
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  text: string;
+}
+
+export interface PageLayout {
+  number: number;
+  width: number;
+  height: number;
+  regions: PageRegion[];
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { concatFloat32, downsampleTo16k, encodeWav16k, rmsLevel } from './wavEncoder';
+import { concatFloat32, downsampleTo16k, encodeWav16k, rmsLevel } from '@saha/ui/wavEncoder';
 
 describe('wavEncoder', () => {
   it('concatenates PCM buffers and computes RMS level', () => {

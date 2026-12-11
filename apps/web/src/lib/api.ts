@@ -3,15 +3,24 @@ import type {
   ChapterDetail,
   ChapterSummary,
   DiagramSet,
+  Chunk,
   HealthResponse,
+  PageLayout,
+  RecordingOptions,
+  SavedNotes,
+  SignGlossResponse,
+  SignLanguage,
+  SignOptions,
   Quiz,
   QuizAttempt,
   SessionStatus,
   SessionSummary,
+  StudentDocumentOptions,
   SyncResult,
   TutorAskRequest,
   TutorAskResponse,
   TutorPack,
+  UploadJobStatus,
 } from '@saha/shared';
 
 export class ApiRequestError extends Error {
@@ -101,6 +110,45 @@ export const api = {
     request<SessionSummary[]>(`/api/sessions?status=${status}`, signal ? { signal } : {}),
   session: (id: number, signal?: AbortSignal) =>
     request<SessionSummary>(`/api/sessions/${id}`, signal ? { signal } : {}),
+  documentOptions: (signal?: AbortSignal) =>
+    request<StudentDocumentOptions>('/api/student/documents/options', signal ? { signal } : {}),
+  documents: (signal?: AbortSignal) =>
+    request<ChapterSummary[]>('/api/student/documents', signal ? { signal } : {}),
+  uploadDocument: (file: File, language: string, cloud = false) => {
+    const body = new FormData();
+    body.set('file', file);
+    body.set('language', language);
+    if (cloud) body.set('cloud', 'true');
+    return request<UploadJobStatus>('/api/student/documents', { method: 'POST', body });
+  },
+  documentJob: (jobId: string, signal?: AbortSignal) =>
+    request<UploadJobStatus>(
+      `/api/student/documents/jobs/${encodeURIComponent(jobId)}`,
+      signal ? { signal } : {},
+    ),
+  chapterNotes: (chapterId: number, signal?: AbortSignal) =>
+    request<SavedNotes[]>(`/api/chapters/${chapterId}/notes`, signal ? { signal } : {}),
+  recordingOptions: (signal?: AbortSignal) =>
+    request<RecordingOptions>('/api/student/recordings/options', signal ? { signal } : {}),
+  startRecording: () => request<ChapterSummary>('/api/student/recordings', { method: 'POST' }),
+  recordingAudio: (chapterId: number, audio: Blob, filename: string) => {
+    const body = new FormData();
+    body.set('audio', audio, filename);
+    return request<Chunk[]>(`/api/student/recordings/${chapterId}/audio`, { method: 'POST', body });
+  },
+  recordingNotes: (chapterId: number) =>
+    request<SavedNotes>(`/api/student/recordings/${chapterId}/notes`, { method: 'POST' }),
+  signOptions: (signal?: AbortSignal) =>
+    request<SignOptions>('/api/sign/options', signal ? { signal } : {}),
+  signGloss: (text: string, language: SignLanguage | null, signal?: AbortSignal) =>
+    request<SignGlossResponse>(
+      '/api/sign/gloss',
+      jsonInit('POST', language ? { text, language } : { text }, signal),
+    ),
+  pages: (chapterId: number, signal?: AbortSignal) =>
+    request<PageLayout[]>(`/api/chapters/${chapterId}/pages`, signal ? { signal } : {}),
+  deleteDocument: (id: number) =>
+    request<{ deleted: number }>(`/api/student/documents/${id}`, { method: 'DELETE' }),
 };
 
 export function errorMessage(error: unknown): string {

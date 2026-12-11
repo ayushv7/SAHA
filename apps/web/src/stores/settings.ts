@@ -18,8 +18,10 @@ export interface LearnerProfile {
   pathways: PathwayId[];
   /** True once the learner has answered or skipped "How do you learn best?". */
   onboarded: boolean;
-  /** Manual on/off choices that win over ALO's rules. */
+  /** Manual on/off choices that win over ALO's rules ("saved" level). */
   overrides: Partial<Record<SupportId, boolean>>;
+  /** Choices for one chapter only, by chapter id; they win over saved ones there. */
+  lessonOverrides: Record<string, Partial<Record<SupportId, boolean>>>;
   textSize: TextSize;
   contrast: Contrast;
   spacing: Spacing;
@@ -40,6 +42,8 @@ export interface LearnerProfile {
   motion: MotionSetting;
   /** Light or dark paper; System follows the device. */
   theme: ThemeSetting;
+  /** Sign language for the experimental sign view; null follows the school's setting. */
+  signLanguage: 'isl' | 'asl' | null;
 }
 
 /** Kept for the many components that read display and speech settings. */
@@ -62,6 +66,7 @@ export const defaultProfile: LearnerProfile = {
   pathways: [],
   onboarded: false,
   overrides: {},
+  lessonOverrides: {},
   textSize: 'standard',
   contrast: 'standard',
   spacing: 'standard',
@@ -75,6 +80,7 @@ export const defaultProfile: LearnerProfile = {
   typeOutAnswers: true,
   motion: 'auto',
   theme: 'system',
+  signLanguage: null,
 };
 
 const PROFILE_KEY = 'saha.profile';
@@ -93,7 +99,8 @@ export const profileStorage: StateStorage = {
   },
 };
 
-/** Version 1 was the settings store: keep its values, add the profile fields. */
+/** Version 1 was the settings store: keep its values, add the profile fields. Version 3 added
+ * lesson-specific choices; defaults fill any field an older profile lacks. */
 export function migrateProfile(persisted: unknown, version: number): LearnerProfile {
   const state = typeof persisted === 'object' && persisted !== null ? persisted : {};
   const merged: LearnerProfile = { ...defaultProfile, ...state };
@@ -115,7 +122,7 @@ export const useSettings = create<ProfileStore>()(
     }),
     {
       name: PROFILE_KEY,
-      version: 2,
+      version: 3,
       storage: createJSONStorage(() => profileStorage),
       migrate: migrateProfile,
     },

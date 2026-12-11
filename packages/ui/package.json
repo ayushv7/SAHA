@@ -14,7 +14,9 @@
     "./Toaster": "./src/Toaster.tsx",
     "./CountUp": "./src/CountUp.tsx",
     "./format": "./src/format.ts",
-    "./SpeechBadge": "./src/SpeechBadge.tsx"
+    "./SpeechBadge": "./src/SpeechBadge.tsx",
+    "./microphone": "./src/microphone.ts",
+    "./wavEncoder": "./src/wavEncoder.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"

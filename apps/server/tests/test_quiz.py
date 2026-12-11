@@ -1,6 +1,7 @@
 import json
 import sqlite3
 import uuid
+from pathlib import Path
 
 from fastapi.testclient import TestClient
 
@@ -99,6 +100,15 @@ def test_dynamic_ulr_mcq_generation_and_server_remarking(
     assert uploaded.status_code == 201
     cid = uploaded.json()["id"]
 
+    # Generated questions do not reach students until a teacher approves them.
+    waiting = student.get(f"/api/chapters/{cid}/quiz").json()
+    assert waiting["questions"] == []
+    drafts = teacher.get(f"/api/teacher/chapters/{cid}/quiz").json()["questions"]
+    assert len(drafts) >= 1
+    approved = teacher.put(
+        f"/api/teacher/chapters/{cid}/quiz", json={"questions": drafts, "verified": True}
+    )
+    assert approved.status_code == 200, approved.text
     quiz = student.get(f"/api/chapters/{cid}/quiz").json()["questions"]
     assert len(quiz) >= 1
     first = quiz[0]
@@ -114,3 +124,133 @@ def test_dynamic_ulr_mcq_generation_and_server_remarking(
     insights = teacher.get(f"/api/teacher/insights/{cid}").json()
     assert insights["answers"] == 1
     assert insights["topics"][0]["correct"] == 1
+
+
+def test_teacher_persistent_quiz_and_prod_skips_unverified_fixtures(
+    tmp_path: Path,
+) -> None:
+    import http.server
+    import threading
+    from typing import Any
+
+    from saha_server.app import create_student_app, create_teacher_app
+    from saha_server.config import Settings
+    from tests.conftest import log_in_teacher
+
+    # Mock Ollama endpoint serving 1 valid grounded MCQ + 1 hallucinated ungrounded MCQ.
+    class _Handler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: object) -> None:  # noqa: ARG002
+            return
+
+        def do_POST(self) -> None:
+            length = int(self.headers.get("Content-Length", "0"))
+            self.rfile.read(length)
+            payload: dict[str, Any] = {
+                "message": {
+                    "content": json.dumps(
+                        {
+                            "questions": [
+                                {
+                                    "topic": "Ohm's law",
+                                    "page": 2,
+                                    "prompt": "What does Ohm's law equate V to?",
+                                    "options": ["IR", "I/R", "I+R", "R-I"],
+                                    "answer_index": 0,
+                                    "explanation": (
+                                        "V = IR states potential difference is"
+                                        " current times resistance."
+                                    ),
+                                    "hint": "Check the formula on page 2.",
+                                },
+                                {
+                                    "topic": "Hallucination",
+                                    "page": 2,
+                                    "prompt": "Who discovered superconductors on Mars?",
+                                    "options": ["Alice", "Bob", "Carol", "Dave"],
+                                    "answer_index": 1,
+                                    "explanation": ("Mars astronauts mined crystals in 2099."),
+                                },
+                            ]
+                        }
+                    )
+                }
+            }
+            raw = json.dumps(payload).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        prod = Settings(
+            app_env="production",
+            speech="whisper",
+            tutor="ollama",
+            ollama_base_url=f"http://127.0.0.1:{server.server_port}",
+            diagram="ocr",
+            ocr_enabled=True,
+            data_dir=tmp_path / "prod",
+            _env_file=None,
+        )
+        with (
+            TestClient(create_student_app(prod)) as student,
+            TestClient(create_teacher_app(prod)) as raw_t,
+        ):
+            teacher = log_in_teacher(raw_t)
+            chapter = upload_chapter(teacher, notes=False)
+            cid = chapter["id"]
+
+            # In production before approval, unverified fixture packs are not substituted blindly.
+            before = student.get(f"/api/chapters/{cid}/quiz").json()
+            assert all(q["origin"] != "verified-fixture" for q in before["questions"])
+
+            # Teacher generates local-LLM quiz -> ungrounded Mars hallucination rejected!
+            gen = teacher.post(f"/api/teacher/chapters/{cid}/quiz/generate")
+            assert gen.status_code == 200
+            gen_body = gen.json()
+            assert gen_body["verified"] is False
+            assert len(gen_body["questions"]) == 1
+            assert gen_body["questions"][0]["prompt"] == "What does Ohm's law equate V to?"
+
+            # Teacher edits & verifies -> persisted and visible cleanly to students.
+            edited_q = {**gen_body["questions"][0], "hint": "Verified teacher hint."}
+            saved = teacher.put(
+                f"/api/teacher/chapters/{cid}/quiz",
+                json={"questions": [edited_q], "verified": True},
+            )
+            assert saved.status_code == 200
+            assert saved.json()["verified"] is True
+
+            student_quiz = student.get(f"/api/chapters/{cid}/quiz").json()
+            assert student_quiz["verified"] is True
+            assert student_quiz["source_label"] == "Teacher-verified quiz"
+            assert student_quiz["questions"][0]["hint"] == "Verified teacher hint."
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_student_documents_and_dev_drafts_get_labelled_generated_questions(
+    tmp_path: Path,
+) -> None:
+    from saha_server.app import create_student_app, create_teacher_app
+    from tests.conftest import log_in_teacher, make_settings, upload_chapter
+    from tests.test_student_documents import _upload
+
+    settings = make_settings(tmp_path).model_copy(update={"quiz_auto_approve_ulr": True})
+    with (
+        TestClient(create_student_app(settings)) as student,
+        TestClient(create_teacher_app(settings)) as raw,
+    ):
+        teacher = log_in_teacher(raw)
+        text = b"Work done is the product of force and displacement. W = F * d."
+        doc = _upload(student, "mine.txt", text)
+        own = student.get(f"/api/chapters/{doc['chapter_id']}/quiz").json()
+        assert own["source_label"] == "AI-generated practice — check with your teacher"
+        cid = upload_chapter(teacher, notes=False)["id"]
+        served = student.get(f"/api/chapters/{cid}/quiz").json()
+        assert served["source_label"] in {"Verified sample quiz", "Draft — not teacher-checked"}

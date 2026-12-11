@@ -1,21 +1,26 @@
-"""In-memory progress tracking for asynchronous chapter PDF/OCR uploads."""
+"""Progress tracking for chapter uploads with in-memory speed + SQLite persistence."""
 
 from __future__ import annotations
 
 import threading
 import uuid
 from collections import OrderedDict
+from typing import TYPE_CHECKING
 
 from saha_server.schemas import ChapterDetail, UploadJobStatus
+
+if TYPE_CHECKING:
+    from saha_server.repository import Repository
 
 _MAX_JOBS = 64
 
 
 class UploadJobStore:
-    """Thread-safe ring buffer of recent chapter extraction jobs."""
+    """Thread-safe recent chapter extraction jobs backed by SQLite when a repository is bound."""
 
-    def __init__(self, max_jobs: int = _MAX_JOBS) -> None:
+    def __init__(self, max_jobs: int = _MAX_JOBS, repo: Repository | None = None) -> None:
         self._max_jobs = max_jobs
+        self._repo = repo
         self._lock = threading.Lock()
         self._jobs: OrderedDict[str, UploadJobStatus] = OrderedDict()
 
@@ -36,6 +41,8 @@ class UploadJobStore:
             self._jobs[job_id] = job
             while len(self._jobs) > self._max_jobs:
                 self._jobs.popitem(last=False)
+        if self._repo is not None:
+            self._repo.upsert_upload_job(job)
         return job
 
     def update(
@@ -54,6 +61,8 @@ class UploadJobStore:
     ) -> UploadJobStatus | None:
         with self._lock:
             current = self._jobs.get(job_id)
+            if current is None and self._repo is not None:
+                current = self._repo.get_upload_job(job_id)
             if current is None:
                 return None
             updates: dict[str, object] = {}
@@ -77,8 +86,15 @@ class UploadJobStore:
                 updates["error"] = error
             updated = current.model_copy(update=updates)
             self._jobs[job_id] = updated
-            return updated
+        if self._repo is not None:
+            self._repo.upsert_upload_job(updated)
+        return updated
 
     def get(self, job_id: str) -> UploadJobStatus | None:
         with self._lock:
-            return self._jobs.get(job_id)
+            cached = self._jobs.get(job_id)
+        if cached is not None:
+            return cached
+        if self._repo is not None:
+            return self._repo.get_upload_job(job_id)
+        return None

@@ -418,4 +418,79 @@ describe('console pages', () => {
     expect(sentForms[0]?.get('ocr_language')).toBe('eng+hin');
     await expectNoAxeViolations();
   });
+
+  it('dashboard: displays system readiness, generates/approves quiz, and removes a chapter', async () => {
+    const api = fakeTeacherApi({
+      'GET /api/teacher/ready': {
+        status: 'degraded',
+        environment: 'production',
+        database: { ok: true, schema_version: 8, integrity: 'ok' },
+        providers: [
+          {
+            kind: 'speech',
+            name: 'Local Whisper',
+            state: 'healthy',
+            simulated: false,
+            detail: 'Model cached.',
+          },
+          {
+            kind: 'tutor',
+            name: 'Local model',
+            state: 'unavailable',
+            simulated: false,
+            detail: 'Ollama stopped.',
+          },
+        ],
+      },
+      'POST /api/teacher/chapters/1/quiz/generate': {
+        chapter_id: 1,
+        origin: 'generated-ulr',
+        verified: false,
+        questions: [
+          {
+            id: 'q-gen-1',
+            topic: 'Circuits',
+            page: 1,
+            prompt: 'What flows in an electric circuit?',
+            options: ['Charge', 'Heat', 'Light', 'Sound'],
+            answer_index: 0,
+            explanation: 'Charge flows.',
+            origin: 'generated-ulr',
+          },
+        ],
+      },
+      'PUT /api/teacher/chapters/1/quiz': {
+        chapter_id: 1,
+        origin: 'teacher-verified',
+        verified: true,
+        questions: [],
+      },
+      'DELETE /api/teacher/chapters/1': { deleted: 1 },
+    });
+    vi.stubGlobal('fetch', vi.fn(api.fetch));
+    const user = userEvent.setup();
+    renderAt('/');
+
+    expect(
+      await screen.findByRole('heading', { name: /System status \(production\)/ }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Ollama stopped\./)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Generate quiz' }));
+    const approve = await screen.findByRole('button', { name: 'Approve 1 questions' });
+    await user.click(approve);
+    await waitFor(() => {
+      expect(
+        api.calls.some((c) => c.url === '/api/teacher/chapters/1/quiz' && c.method === 'PUT'),
+      ).toBe(true);
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Remove' }));
+    await user.click(screen.getByRole('button', { name: 'Confirm remove' }));
+    await waitFor(() => {
+      expect(
+        api.calls.some((c) => c.url === '/api/teacher/chapters/1' && c.method === 'DELETE'),
+      ).toBe(true);
+    });
+  });
 });

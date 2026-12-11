@@ -4,6 +4,7 @@ import re
 import sqlite3
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from functools import cache
 from pathlib import Path
 
 _SHORT_QUOTED_RE = re.compile(r'\(\s*label\s*:\s*"([^"]+)"\s*\)', re.IGNORECASE)
@@ -258,8 +259,92 @@ def _repair_v6_schema(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE files_v7 RENAME TO files")
 
 
+_V8_PERSISTENCE = """
+CREATE TABLE IF NOT EXISTS upload_jobs (
+    job_id TEXT PRIMARY KEY,
+    status TEXT NOT NULL,
+    stage TEXT NOT NULL,
+    current_page INTEGER NOT NULL DEFAULT 0,
+    total_pages INTEGER NOT NULL DEFAULT 0,
+    ocr_pages INTEGER NOT NULL DEFAULT 0,
+    message TEXT NOT NULL DEFAULT '',
+    chapter_id INTEGER REFERENCES chapters(id) ON DELETE SET NULL,
+    error TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS chapter_quizzes (
+    chapter_id INTEGER PRIMARY KEY REFERENCES chapters(id) ON DELETE CASCADE,
+    questions_json TEXT NOT NULL,
+    origin TEXT NOT NULL,
+    model_name TEXT,
+    verified INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+"""
+
+# Student documents (Spec2 §0.2): a chapter row owned by a device (NULL = class chapter), and
+# a machine translation kept next to the original text of each chunk.
+_V9_STUDENT_DOCUMENTS = """
+ALTER TABLE chapters ADD COLUMN owner_hash TEXT;
+ALTER TABLE chunks ADD COLUMN original_text TEXT;
+ALTER TABLE chunks ADD COLUMN original_lang TEXT;
+ALTER TABLE chunks ADD COLUMN needs_review INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX IF NOT EXISTS chapters_owner ON chapters(owner_hash);
+"""
+
+# Lesson notes from a recording (Spec2 §0.3), and settings a teacher changes at runtime.
+_V10_NOTES_AND_SETTINGS = """
+CREATE TABLE IF NOT EXISTS notes (
+    id INTEGER PRIMARY KEY,
+    owner_kind TEXT NOT NULL CHECK (owner_kind IN ('teacher', 'student')),
+    owner_ref TEXT,
+    session_id INTEGER REFERENCES sessions(id) ON DELETE SET NULL,
+    chapter_id INTEGER REFERENCES chapters(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    model TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('ready', 'rejected'))
+);
+CREATE INDEX IF NOT EXISTS notes_chapter ON notes(chapter_id);
+CREATE TABLE IF NOT EXISTS server_settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+"""
+
+# Sign lexicon (Spec2 §0.4): short clips a teacher uploads and verifies for one gloss each.
+_V11_SIGN_LEXICON = """
+CREATE TABLE IF NOT EXISTS sign_lexicon (
+    id INTEGER PRIMARY KEY,
+    language TEXT NOT NULL CHECK (language IN ('isl', 'asl')),
+    gloss TEXT NOT NULL,
+    stored_name TEXT NOT NULL,
+    media_type TEXT NOT NULL,
+    verified_at TEXT NOT NULL,
+    UNIQUE (language, gloss)
+);
+"""
+
+# Who translated a chunk: the local model or the opt-in cloud model (Spec2 §0.6 labels).
+_V12_TRANSLATED_BY = """
+ALTER TABLE chunks ADD COLUMN translated_by TEXT;
+"""
+
 Migration = str | Callable[[sqlite3.Connection], None]
-ALL_MIGRATIONS: list[Migration] = [*MIGRATIONS, _repair_v6_schema]
+ALL_MIGRATIONS: list[Migration] = [
+    *MIGRATIONS,
+    _repair_v6_schema,
+    _V8_PERSISTENCE,
+    _V9_STUDENT_DOCUMENTS,
+    _V10_NOTES_AND_SETTINGS,
+    _V11_SIGN_LEXICON,
+    _V12_TRANSLATED_BY,
+]
+CURRENT_SCHEMA_VERSION = len(ALL_MIGRATIONS)
 
 
 def _statements(script: str) -> list[str]:
@@ -274,6 +359,74 @@ def _statements(script: str) -> list[str]:
     # A last statement may lack its semicolon (e.g. migration v2).
     statements.append(current.strip())
     return [s for s in statements if s]
+
+
+def _apply_migrations(conn: sqlite3.Connection, version: int) -> None:
+    for number, migration in enumerate(ALL_MIGRATIONS[version:], start=version + 1):
+        if callable(migration):
+            migration(conn)
+        else:
+            for statement in _statements(migration):
+                conn.execute(statement)
+        conn.execute(f"PRAGMA user_version = {number}")
+
+
+_QUOTED_RE = re.compile(r"'([^']*)'")
+SchemaShape = dict[str, tuple[tuple[tuple[str, str, int, int], ...], frozenset[str]]]
+
+
+def schema_shape(conn: sqlite3.Connection) -> SchemaShape:
+    """Columns plus quoted literals per table. Literals stand in for CHECK lists such as
+    files.kind; shortcut: does not compare other CHECK or index text, extend if drift appears."""
+    shape: SchemaShape = {}
+    tables = conn.execute(
+        "SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
+    ).fetchall()
+    for name, sql in tables:
+        columns = tuple(
+            (str(c[1]), str(c[2]).upper(), int(c[3]), int(c[5]))
+            for c in conn.execute(f'PRAGMA table_info("{name}")')
+        )
+        shape[str(name)] = (columns, frozenset(_QUOTED_RE.findall(str(sql or ""))))
+    return shape
+
+
+@cache
+def expected_schema_shape() -> SchemaShape:
+    """The schema a fresh install reaches."""
+    conn = sqlite3.connect(":memory:", isolation_level=None)
+    try:
+        _apply_migrations(conn, 0)
+        return schema_shape(conn)
+    finally:
+        conn.close()
+
+
+def schema_drift(conn: sqlite3.Connection) -> list[str]:
+    """Human-readable differences between this database and a fresh install."""
+    issues: list[str] = []
+    (version,) = conn.execute("PRAGMA user_version").fetchone()
+    if version != CURRENT_SCHEMA_VERSION:
+        issues.append(f"user_version is {version}, expected {CURRENT_SCHEMA_VERSION}")
+    actual, expected = schema_shape(conn), expected_schema_shape()
+    for table in sorted(expected.keys() - actual.keys()):
+        issues.append(f"missing table {table}")
+    for table in sorted(actual.keys() - expected.keys()):
+        issues.append(f"unexpected table {table}")
+    for table in sorted(expected.keys() & actual.keys()):
+        (want_cols, want_lits), (have_cols, have_lits) = expected[table], actual[table]
+        want_names = {c[0]: c for c in want_cols}
+        have_names = {c[0]: c for c in have_cols}
+        for column in sorted(want_names.keys() - have_names.keys()):
+            issues.append(f"{table}: missing column {column}")
+        for column in sorted(have_names.keys() - want_names.keys()):
+            issues.append(f"{table}: unexpected column {column}")
+        for column in sorted(want_names.keys() & have_names.keys()):
+            if want_names[column] != have_names[column]:
+                issues.append(f"{table}.{column}: type/notnull/pk differ")
+        for literal in sorted(want_lits - have_lits):
+            issues.append(f"{table}: constraint lacks '{literal}'")
+    return issues
 
 
 # Two processes share the file; wait for the other's write instead of failing at once.
@@ -291,15 +444,11 @@ class Database:
         conn = sqlite3.connect(self.path, timeout=BUSY_TIMEOUT_S, isolation_level=None)
         try:
             conn.execute("PRAGMA journal_mode = WAL")
+            conn.execute("PRAGMA synchronous = NORMAL")
+            conn.execute("PRAGMA foreign_keys = ON")
             conn.execute("BEGIN IMMEDIATE")
             (version,) = conn.execute("PRAGMA user_version").fetchone()
-            for number, migration in enumerate(ALL_MIGRATIONS[version:], start=version + 1):
-                if callable(migration):
-                    migration(conn)
-                else:
-                    for statement in _statements(migration):
-                        conn.execute(statement)
-                conn.execute(f"PRAGMA user_version = {number}")
+            _apply_migrations(conn, version)
             conn.execute("COMMIT")
         except BaseException:
             if conn.in_transaction:
@@ -307,6 +456,29 @@ class Database:
             raise
         finally:
             conn.close()
+
+    def health_check(self) -> tuple[bool, int, str]:
+        """Run a lightweight integrity and schema probe without leaking DB paths."""
+        if not self.path.is_file():
+            return (False, 0, "Database file has not been initialized.")
+        try:
+            with self.connect() as conn:
+                (version,) = conn.execute("PRAGMA user_version").fetchone()
+                (integrity,) = conn.execute("PRAGMA quick_check(1)").fetchone()
+                drift = schema_drift(conn)
+            ok = str(integrity).lower() == "ok" and not drift
+            if drift:
+                integrity = f"schema drift: {len(drift)} issue(s); run `saha-teacher check-db`"
+            return (ok, int(version), str(integrity))
+        except sqlite3.Error:
+            return (False, 0, "Database check failed.")
+
+    def audit(self) -> list[str]:
+        """Schema drift against a fresh install; empty when clean."""
+        if not self.path.is_file():
+            return ["database file does not exist"]
+        with self.connect() as conn:
+            return schema_drift(conn)
 
     @contextmanager
     def connect(self) -> Iterator[sqlite3.Connection]:

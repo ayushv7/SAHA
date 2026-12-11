@@ -5,9 +5,8 @@ Everything except health and sign-in needs a teacher login; writes also need the
 
 import asyncio
 import contextlib
-import hashlib
-import uuid
-from datetime import UTC, datetime
+import re
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Annotated
 
@@ -17,6 +16,7 @@ from fastapi import (
     File,
     Form,
     HTTPException,
+    Query,
     Request,
     Response,
     UploadFile,
@@ -35,10 +35,25 @@ from saha_server.auth import (
     start_login,
     teacher_websocket_allowed,
 )
-from saha_server.chunking import TextChunk, chunk_notes, chunk_pages
-from saha_server.config import Settings
+from saha_server.ingest import (
+    delete_documents,
+    process_and_save_chapter,
+    read_limited,
+    run_upload_job,
+    store_file,
+)
 from saha_server.lan import lan_address
+from saha_server.notes import RECORDING_SETTING, write_notes
+from saha_server.observability import probe_readiness
 from saha_server.pdf import UnreadablePdfError
+from saha_server.providers.cloud import (
+    CLOUD_LABEL,
+    CloudFeature,
+    CloudSettings,
+    CloudUnavailableError,
+    GrokClient,
+    GrokNotes,
+)
 from saha_server.providers.diagram import analyze_diagram_image, render_pdf_diagram_crop
 from saha_server.providers.speech import (
     AudioBusyError,
@@ -47,12 +62,19 @@ from saha_server.providers.speech import (
     SpeechUnavailableError,
     WhisperSpeechProvider,
 )
-from saha_server.repository import NewFile, Repository, SessionAlreadyLiveError, SessionNotLiveError
+from saha_server.quiz import generate_chapter_quiz, validate_question_grounding
+from saha_server.repository import (
+    NewFile,
+    SessionAlreadyLiveError,
+    SessionNotLiveError,
+)
 from saha_server.routes.deps import (
     audio_limiter_of,
     chapter_questions_for,
+    chapter_quiz_bundle,
     checked_diagrams,
     fingerprint,
+    guard_owned_content,
     repo_of,
     settings_of,
     speech_of,
@@ -64,15 +86,28 @@ from saha_server.schemas import (
     ChapterDetail,
     ChapterFile,
     ChapterInsights,
-    ChunkSource,
+    Chunk,
+    CloudFeatureRequest,
+    CloudKeyRequest,
+    CloudLogEntry,
+    CloudModelRequest,
+    CloudStatus,
     CorrectLineRequest,
     Diagram,
     Overview,
     PinRequest,
     ProviderStatus,
+    QuizQuestion,
+    ReadinessResponse,
     ReviewItem,
+    SavedNotes,
+    SaveQuizRequest,
     SessionSummary,
+    SignClip,
+    SignLanguage,
     StartSessionRequest,
+    StudentRecordingSetting,
+    TeacherChapterQuiz,
     TeacherHealth,
     TopicInsight,
     TranscriptLine,
@@ -81,16 +116,17 @@ from saha_server.schemas import (
     VerifyLabelRequest,
 )
 from saha_server.ulr_extractor import (
-    ProgressCallback,
-    extract_chapter_ulr,
+    image_to_single_page_pdf,
     normalize_ocr_language,
+    safe_filename,
     validate_pdf_bytes,
+    validate_upload_signature,
 )
-from saha_server.upload_jobs import UploadJobStore
 
 public = APIRouter()
-router = APIRouter(dependencies=[Depends(require_teacher)])
+router = APIRouter(dependencies=[Depends(require_teacher), Depends(guard_owned_content)])
 
+DOCUMENT_SUFFIXES = {".pdf", ".png", ".jpg", ".jpeg"}
 NOTES_SUFFIXES = {".txt", ".md"}
 SHARED_TYPES = {
     ".pdf": "application/pdf",
@@ -126,7 +162,30 @@ def teacher_health(request: Request) -> TeacherHealth:
         student_port=settings.student_public_port or settings.port,
         pin_set=repo_of(request).pin_hash() is not None,
         speech=ProviderStatus(kind="speech", name=speech.name, simulated=speech.simulated),
+        environment=settings.app_env,
     )
+
+
+@public.get("/api/health/live")
+def live() -> dict[str, str]:
+    """Liveness: the process answers. Readiness is the route below."""
+    return {"status": "live"}
+
+
+@public.get("/api/teacher/ready")
+@public.get("/api/health/ready")
+def teacher_ready(request: Request, response: Response) -> ReadinessResponse:
+    settings = settings_of(request)
+    report = probe_readiness(
+        db=request.app.state.db,
+        settings=settings,
+        speech=speech_of(request),
+        tutor=request.app.state.tutor,
+        diagrams=request.app.state.diagrams,
+    )
+    if report.status == "unavailable":
+        response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+    return report
 
 
 @public.get("/api/teacher/auth")
@@ -180,151 +239,6 @@ def log_out(request: Request, response: Response) -> AuthStatus:
 # ---------- uploads ----------
 
 
-async def _read_limited(upload: UploadFile, limit: int, label: str) -> bytes:
-    data = await upload.read(limit + 1)
-    if len(data) > limit:
-        raise HTTPException(
-            status.HTTP_413_CONTENT_TOO_LARGE,
-            f"The {label} is larger than {limit // (1024 * 1024)} MB.",
-        )
-    if not data:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"The {label} is empty.")
-    return data
-
-
-def _store(files_dir: Path, data: bytes, suffix: str) -> str:
-    stored_name = f"{uuid.uuid4().hex}{suffix}"
-    (files_dir / stored_name).write_bytes(data)
-    return stored_name
-
-
-def _process_and_save_chapter(
-    *,
-    settings: Settings,
-    repo: Repository,
-    subject: str,
-    title: str,
-    pdf_name: str,
-    pdf_bytes: bytes,
-    notes_file: tuple[str, str, bytes, str] | None,
-    ocr_language: str | None,
-    on_progress: ProgressCallback | None = None,
-) -> ChapterDetail:
-    extracted = extract_chapter_ulr(
-        pdf_bytes,
-        subject=subject,
-        title=title,
-        original_filename=pdf_name,
-        settings=settings,
-        repo=repo,
-        ocr_language=ocr_language,
-        on_progress=on_progress,
-    )
-    chunks: list[tuple[ChunkSource, TextChunk]] = [("pdf", c) for c in chunk_pages(extracted.pages)]
-
-    files_dir = settings.files_dir
-    files_dir.mkdir(parents=True, exist_ok=True)
-    new_files = [
-        NewFile(
-            kind="pdf",
-            filename=pdf_name,
-            stored_name=_store(files_dir, pdf_bytes, ".pdf"),
-            media_type="application/pdf",
-            size_bytes=len(pdf_bytes),
-        )
-    ]
-
-    if notes_file is not None:
-        notes_name, notes_suffix, notes_bytes, notes_text = notes_file
-        chunks.extend(("notes", c) for c in chunk_notes(notes_text))
-        new_files.append(
-            NewFile(
-                kind="notes",
-                filename=notes_name,
-                stored_name=_store(files_dir, notes_bytes, notes_suffix),
-                media_type="text/markdown" if notes_suffix == ".md" else "text/plain",
-                size_bytes=len(notes_bytes),
-            )
-        )
-
-    pdf_sha256 = hashlib.sha256(pdf_bytes).hexdigest()
-    chapter_id = repo.create_chapter(
-        subject, title, pdf_sha256, new_files, chunks, ulr=extracted.ulr
-    )
-    detail = repo.chapter_detail(chapter_id)
-    if detail is None:
-        raise ValueError("Chapter not found after save.")
-    return detail
-
-
-async def _run_upload_job(
-    *,
-    job_id: str,
-    jobs: UploadJobStore,
-    settings: Settings,
-    repo: Repository,
-    subject: str,
-    title: str,
-    pdf_name: str,
-    pdf_bytes: bytes,
-    notes_file: tuple[str, str, bytes, str] | None,
-    ocr_language: str | None,
-) -> None:
-    def report(current_page: int, total_pages: int, stage: str, ocr_pages: int) -> None:
-        verb = (
-            "Running local OCR"
-            if stage == "ocr"
-            else ("Structuring lesson" if stage == "structuring" else "Reading PDF")
-        )
-        jobs.update(
-            job_id,
-            status="processing",
-            stage=stage,
-            current_page=current_page,
-            total_pages=total_pages,
-            ocr_pages=ocr_pages,
-            message=f"{verb} ({current_page}/{total_pages})...",
-        )
-
-    try:
-        jobs.update(job_id, status="processing", stage="reading", message="Processing PDF...")
-        detail = await asyncio.to_thread(
-            _process_and_save_chapter,
-            settings=settings,
-            repo=repo,
-            subject=subject,
-            title=title,
-            pdf_name=pdf_name,
-            pdf_bytes=pdf_bytes,
-            notes_file=notes_file,
-            ocr_language=ocr_language,
-            on_progress=report,
-        )
-        pages = detail.ulr_summary.total_pages if detail.ulr_summary else 0
-        ocr_pages = detail.ulr_summary.ocr_pages if detail.ulr_summary else 0
-        jobs.update(
-            job_id,
-            status="done",
-            stage="done",
-            current_page=pages,
-            total_pages=pages,
-            ocr_pages=ocr_pages,
-            message=f"Ready ({pages} pages, {ocr_pages} OCR).",
-            chapter_id=detail.id,
-            chapter=detail,
-        )
-    except UnreadablePdfError as error:
-        jobs.update(job_id, status="error", stage="error", error=str(error), message=str(error))
-    except Exception as error:  # noqa: BLE001 - report clean error to polling client
-        jobs.update(
-            job_id,
-            status="error",
-            stage="error",
-            error=f"Upload failed: {error}",
-            message="Processing failed.",
-        )
-
-
 @router.post("/api/teacher/chapters", status_code=status.HTTP_201_CREATED)
 async def upload_chapter(
     request: Request,
@@ -332,12 +246,14 @@ async def upload_chapter(
     subject: Annotated[str, Form(min_length=1, max_length=80)],
     title: Annotated[str, Form(min_length=1, max_length=160)],
     pdf: Annotated[UploadFile, File()],
+    educational_level: Annotated[str | None, Form(max_length=60)] = None,
     notes: Annotated[UploadFile | None, File()] = None,
     ocr_language: Annotated[str | None, Form()] = None,
     background: Annotated[bool, Form()] = False,
 ) -> ChapterDetail | UploadJobStatus:
     settings = settings_of(request)
     subject, title = subject.strip(), title.strip()
+    level = educational_level.strip() if educational_level and educational_level.strip() else None
     if not subject or not title:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "Enter a subject and a chapter title."
@@ -350,47 +266,51 @@ async def upload_chapter(
         except ValueError as error:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
 
-    pdf_name = Path(pdf.filename or "chapter.pdf").name
-    if not pdf_name.lower().endswith(".pdf"):
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT, "The chapter file must be a PDF."
-        )
-    pdf_bytes = await _read_limited(pdf, settings.max_upload_bytes, "PDF")
+    doc_name = safe_filename(pdf.filename, "chapter.pdf")
+    raw_doc_bytes = await read_limited(pdf, settings.max_upload_bytes, "chapter file")
     try:
-        total_pages = validate_pdf_bytes(pdf_bytes)
+        doc_suffix, doc_media_type = validate_upload_signature(
+            doc_name, raw_doc_bytes, DOCUMENT_SUFFIXES
+        )
+        if doc_suffix == ".pdf":
+            pdf_bytes = raw_doc_bytes
+            total_pages = validate_pdf_bytes(pdf_bytes)
+        else:
+            img_kind = "png" if doc_suffix == ".png" else "jpeg"
+            pdf_bytes = image_to_single_page_pdf(raw_doc_bytes, img_kind)
+            total_pages = 1
     except UnreadablePdfError as error:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
 
     notes_file: tuple[str, str, bytes, str] | None = None
     if notes is not None and notes.filename:
-        notes_name = Path(notes.filename).name
-        suffix = Path(notes_name).suffix.lower()
-        if suffix not in NOTES_SUFFIXES:
-            raise HTTPException(
-                status.HTTP_422_UNPROCESSABLE_CONTENT, "Notes must be a .txt or .md file."
-            )
-        notes_bytes = await _read_limited(notes, settings.max_upload_bytes, "notes file")
+        notes_name = safe_filename(notes.filename, "notes.txt")
+        notes_bytes = await read_limited(notes, settings.max_upload_bytes, "notes file")
         try:
-            notes_text = notes_bytes.decode("utf-8")
-        except UnicodeDecodeError as error:
-            raise HTTPException(
-                status.HTTP_422_UNPROCESSABLE_CONTENT, "Notes must be saved as UTF-8 text."
-            ) from error
-        notes_file = (notes_name, suffix, notes_bytes, notes_text)
+            notes_suffix, _ = validate_upload_signature(notes_name, notes_bytes, NOTES_SUFFIXES)
+        except UnreadablePdfError as error:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
+        notes_file = (notes_name, notes_suffix, notes_bytes, notes_bytes.decode("utf-8"))
 
     repo = repo_of(request)
+    ocr_sem: asyncio.Semaphore = request.app.state.ocr_semaphore
     if background:
         jobs = upload_jobs_of(request)
         job = jobs.create(total_pages=total_pages, message=f"Queued {total_pages} pages...")
         task = asyncio.create_task(
-            _run_upload_job(
+            run_upload_job(
                 job_id=job.job_id,
                 jobs=jobs,
+                ocr_semaphore=ocr_sem,
                 settings=settings,
                 repo=repo,
                 subject=subject,
                 title=title,
-                pdf_name=pdf_name,
+                educational_level=level,
+                doc_name=doc_name,
+                doc_suffix=doc_suffix,
+                doc_media_type=doc_media_type,
+                raw_doc_bytes=raw_doc_bytes,
                 pdf_bytes=pdf_bytes,
                 notes_file=notes_file,
                 ocr_language=validated_lang,
@@ -403,19 +323,213 @@ async def upload_chapter(
         return job
 
     try:
-        return await asyncio.to_thread(
-            _process_and_save_chapter,
-            settings=settings,
-            repo=repo,
-            subject=subject,
-            title=title,
-            pdf_name=pdf_name,
-            pdf_bytes=pdf_bytes,
-            notes_file=notes_file,
-            ocr_language=validated_lang,
-        )
+        async with ocr_sem:
+            return await asyncio.to_thread(
+                process_and_save_chapter,
+                settings=settings,
+                repo=repo,
+                subject=subject,
+                title=title,
+                educational_level=level,
+                doc_name=doc_name,
+                doc_suffix=doc_suffix,
+                doc_media_type=doc_media_type,
+                raw_doc_bytes=raw_doc_bytes,
+                pdf_bytes=pdf_bytes,
+                notes_file=notes_file,
+                ocr_language=validated_lang,
+            )
     except UnreadablePdfError as error:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
+
+
+@router.delete("/api/teacher/chapters/{chapter_id}")
+def delete_chapter(request: Request, chapter_id: int) -> dict[str, int]:
+    """Delete a chapter and safely remove its stored files from disk."""
+    stored_names = repo_of(request).delete_chapter(chapter_id)
+    if stored_names is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Chapter not found.")
+    files_dir = settings_of(request).files_dir
+    for name in stored_names:
+        candidate = (files_dir / Path(name).name).resolve()
+        if candidate.is_relative_to(files_dir.resolve()):
+            candidate.unlink(missing_ok=True)
+    return {"deleted": chapter_id}
+
+
+@router.get("/api/teacher/student-documents")
+def student_document_count(request: Request) -> dict[str, int]:
+    """How many private student documents the server holds; their content stays private."""
+    return {"count": len(repo_of(request).student_documents_before(None))}
+
+
+@router.delete("/api/teacher/student-documents")
+def delete_student_documents(
+    request: Request, older_than_days: Annotated[int | None, Query(ge=0, le=3650)] = None
+) -> dict[str, int]:
+    """Bulk delete students' own documents (all, or those older than N days)."""
+    cutoff = (
+        (datetime.now(UTC) - timedelta(days=older_than_days)).isoformat(timespec="seconds")
+        if older_than_days is not None
+        else None
+    )
+    repo = repo_of(request)
+    return {
+        "deleted": delete_documents(
+            repo, settings_of(request), repo.student_documents_before(cutoff)
+        )
+    }
+
+
+# ---------- sign lexicon: teacher-verified clips for the experimental sign view ----------
+
+CLIP_TYPES = {".mp4": "video/mp4", ".webm": "video/webm"}
+_GLOSS_NAME = re.compile(r"^[A-Z0-9][A-Z0-9-]{0,39}$")
+
+
+@router.get("/api/teacher/sign-lexicon")
+def list_sign_clips(request: Request, language: SignLanguage = "isl") -> list[SignClip]:
+    return repo_of(request).sign_clips(language)
+
+
+@router.post("/api/teacher/sign-lexicon", status_code=status.HTTP_201_CREATED)
+async def add_sign_clip(
+    request: Request,
+    language: Annotated[SignLanguage, Form()],
+    gloss: Annotated[str, Form(max_length=40)],
+    clip: Annotated[UploadFile, File()],
+) -> SignClip:
+    """Uploading a clip is the teacher's verification that it shows this sign correctly."""
+    gloss = gloss.strip().upper()
+    if not _GLOSS_NAME.fullmatch(gloss):
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "Use upper-case letters, digits and hyphens for the gloss, e.g. CURRENT or OHM-LAW.",
+        )
+    settings = settings_of(request)
+    data = await read_limited(clip, settings.max_upload_bytes, "clip")
+    suffix = Path(clip.filename or "").suffix.lower()
+    is_mp4 = suffix == ".mp4" and data[4:8] == b"ftyp"
+    is_webm = suffix == ".webm" and data.startswith(b"\x1a\x45\xdf\xa3")
+    if not (is_mp4 or is_webm):
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "Upload an MP4 or WebM video clip."
+        )
+    settings.files_dir.mkdir(parents=True, exist_ok=True)
+    stored = store_file(settings.files_dir, data, suffix)
+    saved, replaced = repo_of(request).save_sign_clip(language, gloss, stored, CLIP_TYPES[suffix])
+    if replaced:
+        (settings.files_dir / Path(replaced).name).unlink(missing_ok=True)
+    return saved
+
+
+@router.delete("/api/teacher/sign-lexicon/{clip_id}")
+def delete_sign_clip(request: Request, clip_id: int) -> dict[str, int]:
+    stored = repo_of(request).delete_sign_clip(clip_id)
+    if stored is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Clip not found.")
+    (settings_of(request).files_dir / Path(stored).name).unlink(missing_ok=True)
+    return {"deleted": clip_id}
+
+
+@router.get("/api/teacher/chapters/{chapter_id}/quiz")
+def get_teacher_quiz(request: Request, chapter_id: int) -> TeacherChapterQuiz:
+    repo = repo_of(request)
+    stored = repo.chapter_quiz(chapter_id)
+    if stored is not None:
+        questions, origin, verified = stored
+        return TeacherChapterQuiz(
+            chapter_id=chapter_id, questions=questions, origin=origin, verified=verified
+        )
+    bundle = chapter_quiz_bundle(request, chapter_id, drafts=True)
+    if bundle is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Chapter not found.")
+    questions, verified, _ = bundle
+    origin = questions[0].origin if questions and questions[0].origin else "generated-ulr"
+    return TeacherChapterQuiz(
+        chapter_id=chapter_id,
+        questions=questions,
+        origin=origin,
+        verified=bool(verified),
+    )
+
+
+@router.post("/api/teacher/chapters/{chapter_id}/quiz/generate")
+async def generate_teacher_quiz(request: Request, chapter_id: int) -> TeacherChapterQuiz:
+    """Generate grounded MCQs from the chapter's ULR and local model, saved as unverified."""
+    repo = repo_of(request)
+    settings = settings_of(request)
+    exists, pdf_sha256, chunks = repo.chapter_chunks(chapter_id)
+    if not exists:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Chapter not found.")
+    ulr = repo.chapter_ulr(chapter_id)
+    questions, origin, model_name = await asyncio.to_thread(
+        generate_chapter_quiz,
+        ulr,
+        chunks,
+        settings=settings,
+        pdf_sha256=pdf_sha256 or "",
+    )
+    repo.save_chapter_quiz(
+        chapter_id,
+        questions,
+        origin=origin,
+        model_name=model_name,
+        verified=False,
+    )
+    return TeacherChapterQuiz(
+        chapter_id=chapter_id,
+        questions=questions,
+        origin=origin,
+        verified=False,
+    )
+
+
+@router.put("/api/teacher/chapters/{chapter_id}/quiz")
+def save_teacher_quiz(
+    request: Request, chapter_id: int, body: SaveQuizRequest
+) -> TeacherChapterQuiz:
+    """Review, edit, and verify or save chapter practice questions."""
+    repo = repo_of(request)
+    exists, _, chunks = repo.chapter_chunks(chapter_id)
+    if not exists:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Chapter not found.")
+    cleaned: list[QuizQuestion] = []
+    for q in body.questions:
+        opts = [" ".join(o.split()).strip() for o in q.options]
+        if (
+            len(opts) != 4
+            or len({o.casefold() for o in opts}) != 4
+            or not (0 <= q.answer_index < 4)
+            or not q.prompt.strip()
+            or not q.explanation.strip()
+        ):
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                f"Question '{q.id}' must have 4 distinct options,"
+                " a valid answer_index, and an explanation.",
+            )
+        updated_q = q.model_copy(
+            update={
+                "options": opts,
+                "prompt": q.prompt.strip(),
+                "explanation": q.explanation.strip(),
+            }
+        )
+        if not validate_question_grounding(updated_q, chunks) and not body.verified:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                f"Question '{q.id}' explanation is not supported by page {q.page}.",
+            )
+        cleaned.append(updated_q)
+    origin = "teacher-verified" if body.verified else "generated-ulr"
+    repo.save_chapter_quiz(chapter_id, cleaned, origin=origin, verified=body.verified)
+    return TeacherChapterQuiz(
+        chapter_id=chapter_id,
+        questions=cleaned,
+        origin=origin,
+        verified=body.verified,
+    )
 
 
 @router.get("/api/teacher/chapters/jobs/{job_id}")
@@ -432,22 +546,22 @@ async def share_file(
 ) -> ChapterFile:
     """Shares a file with the class: it appears in the chapter for every student."""
     settings = settings_of(request)
-    name = Path(file.filename or "shared").name
-    suffix = Path(name).suffix.lower()
-    media_type = SHARED_TYPES.get(suffix)
-    if media_type is None:
+    name = safe_filename(file.filename, "shared.txt")
+    data = await read_limited(file, settings.max_upload_bytes, "file")
+    try:
+        suffix, media_type = validate_upload_signature(name, data, set(SHARED_TYPES))
+    except UnreadablePdfError as error:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
-            "Share a PDF, text, Markdown, PNG or JPEG file.",
-        )
-    data = await _read_limited(file, settings.max_upload_bytes, "file")
+            f"Invalid shared file: {error}",
+        ) from error
     settings.files_dir.mkdir(parents=True, exist_ok=True)
     added = repo_of(request).add_file(
         chapter_id,
         NewFile(
             kind="shared",
             filename=name,
-            stored_name=_store(settings.files_dir, data, suffix),
+            stored_name=store_file(settings.files_dir, data, suffix),
             media_type=media_type,
             size_bytes=len(data),
         ),
@@ -481,6 +595,27 @@ def end_session(request: Request, session_id: int) -> SessionSummary:
     if ended is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Session not found.")
     return ended
+
+
+@router.get("/api/teacher/chapters/{chapter_id}/review")
+def content_review(request: Request, chapter_id: int) -> list[Chunk]:
+    """Text to check: low-confidence OCR pages and translations that lost a number or formula."""
+    repo = repo_of(request)
+    if not repo.chapter_owner(chapter_id)[0]:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Chapter not found.")
+    ulr = repo.chapter_ulr(chapter_id)
+    uncertain = ulr.summary().uncertain_pages if ulr else []
+    return repo.review_chunks(chapter_id, uncertain)
+
+
+@router.put("/api/teacher/chapters/{chapter_id}/chunks/{chunk_id}")
+def correct_chunk(
+    request: Request, chapter_id: int, chunk_id: int, body: CorrectLineRequest
+) -> Chunk:
+    corrected = repo_of(request).correct_chunk(chapter_id, chunk_id, body.text.strip())
+    if corrected is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Passage not found.")
+    return corrected
 
 
 @router.put("/api/teacher/sessions/{session_id}/lines/{seq}")
@@ -517,7 +652,7 @@ async def upload_audio_chunk(
         raise HTTPException(status.HTTP_409_CONFLICT, "This class has already ended.")
 
     settings = settings_of(request)
-    audio_bytes = await _read_limited(audio, settings.max_audio_chunk_bytes, "audio chunk")
+    audio_bytes = await read_limited(audio, settings.max_audio_chunk_bytes, "audio chunk")
 
     if offset_ms is not None:
         base_offset_ms = offset_ms
@@ -552,7 +687,7 @@ async def upload_audio_chunk(
             suffix = ".bin"
         session_audio_dir = settings.audio_dir / f"session-{session_id}"
         session_audio_dir.mkdir(parents=True, exist_ok=True)
-        _store(session_audio_dir, audio_bytes, suffix)
+        store_file(session_audio_dir, audio_bytes, suffix)
         retained = True
 
     entries = [(seg.text, base_offset_ms + round(seg.start_s * 1000)) for seg in segments]
@@ -563,6 +698,118 @@ async def upload_audio_chunk(
     if saved is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Session not found.")
     return AudioChunkResponse(lines=saved, retained=retained)
+
+
+@router.post("/api/teacher/sessions/{session_id}/notes")
+async def class_notes(request: Request, session_id: int, cloud: bool = False) -> SavedNotes:
+    """AI notes from a class transcript; attached to the chapter, so students see them.
+    `cloud=true` uses Groq, only if the school turned cloud notes on."""
+    repo = repo_of(request)
+    session = repo.session(session_id)
+    if session is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Session not found.")
+    provider = None
+    if cloud:
+        client = CloudSettings(repo, settings_of(request)).client("notes")
+        if client is None:
+            raise HTTPException(status.HTTP_409_CONFLICT, "Cloud notes are turned off.")
+        provider = GrokNotes(client)
+    notes, dropped, model = await write_notes(request, repo.lines(session_id), provider)
+    return repo.save_notes(
+        owner_kind="teacher",
+        owner_ref=None,
+        session_id=session_id,
+        chapter_id=session.chapter_id,
+        notes=notes,
+        model=model,
+        dropped_points=dropped,
+    )
+
+
+# ---------- AI providers: the optional cloud model (Spec2 §0.6) ----------
+
+
+def _cloud_status(request: Request) -> CloudStatus:
+    store = CloudSettings(repo_of(request), settings_of(request))
+    cfg = store.config()
+    return CloudStatus(
+        configured=cfg.api_key is not None,
+        key_last4=cfg.api_key[-4:] if cfg.api_key else None,
+        model=cfg.model,
+        enabled=cfg.enabled,
+        label=CLOUD_LABEL,
+        log=[CloudLogEntry.model_validate(e) for e in store.enable_log()],
+    )
+
+
+@router.get("/api/teacher/cloud")
+def cloud_status(request: Request) -> CloudStatus:
+    return _cloud_status(request)
+
+
+@router.put("/api/teacher/cloud/key")
+def set_cloud_key(request: Request, body: CloudKeyRequest) -> CloudStatus:
+    key = body.api_key.get_secret_value().strip() if body.api_key else None
+    CloudSettings(repo_of(request), settings_of(request)).set_key(key or None)
+    return _cloud_status(request)
+
+
+@router.get("/api/teacher/cloud/models")
+async def cloud_models(request: Request) -> list[str]:
+    """Model ids change often, so the teacher picks from Groq's current list."""
+    cfg = CloudSettings(repo_of(request), settings_of(request)).config()
+    if not cfg.api_key:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Enter an Groq API key first.")
+    try:
+        return await GrokClient(settings_of(request), cfg.api_key, "").models()
+    except CloudUnavailableError as error:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(error)) from error
+
+
+@router.put("/api/teacher/cloud/model")
+def set_cloud_model(request: Request, body: CloudModelRequest) -> CloudStatus:
+    CloudSettings(repo_of(request), settings_of(request)).set_model(body.model)
+    return _cloud_status(request)
+
+
+@router.put("/api/teacher/cloud/features/{feature}")
+def set_cloud_feature(
+    request: Request, feature: CloudFeature, body: CloudFeatureRequest
+) -> CloudStatus:
+    if body.enabled and not body.disclosure_accepted:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "Confirm the disclosure first: this sends student content to Groq.",
+        )
+    CloudSettings(repo_of(request), settings_of(request)).set_enabled(feature, body.enabled)
+    return _cloud_status(request)
+
+
+@router.get("/api/teacher/settings/student-recording")
+def get_student_recording(request: Request) -> dict[str, bool]:
+    return {"allowed": repo_of(request).setting(RECORDING_SETTING) != "false"}
+
+
+@router.put("/api/teacher/settings/student-recording")
+def set_student_recording(request: Request, body: StudentRecordingSetting) -> dict[str, bool]:
+    repo_of(request).set_setting(RECORDING_SETTING, "true" if body.allowed else "false")
+    return {"allowed": body.allowed}
+
+
+@router.delete("/api/teacher/sessions/{session_id}/audio")
+def delete_session_audio(request: Request, session_id: int) -> dict[str, int]:
+    """Delete optionally retained raw audio clips for a session."""
+    if repo_of(request).session(session_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Session not found.")
+    session_audio_dir = settings_of(request).audio_dir / f"session-{session_id}"
+    removed = 0
+    if session_audio_dir.is_dir():
+        for clip in session_audio_dir.iterdir():
+            if clip.is_file():
+                clip.unlink(missing_ok=True)
+                removed += 1
+        session_audio_dir.rmdir()
+    return {"deleted_files": removed}
 
 
 @public.websocket("/ws/teacher/sessions/{session_id}")
@@ -764,7 +1011,12 @@ async def analyze_chapter_diagram(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Chapter not found.")
 
     if image is not None and image.filename:
-        image_bytes = await _read_limited(image, settings.max_upload_bytes, "diagram image")
+        image_name = safe_filename(image.filename, "diagram.png")
+        image_bytes = await read_limited(image, settings.max_upload_bytes, "diagram image")
+        try:
+            validate_upload_signature(image_name, image_bytes, {".png", ".jpg", ".jpeg"})
+        except UnreadablePdfError as error:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
     else:
         pdf_file = next((f for f in detail.files if f.kind == "pdf"), None)
         stored = repo.stored_file(pdf_file.id) if pdf_file else None
@@ -801,7 +1053,7 @@ def chapter_insights(request: Request, chapter_id: int) -> ChapterInsights:
     chapter = repo.chapter_detail(chapter_id)
     by_question = repo.answers_by_question(chapter_id)
     topics: dict[str, TopicInsight] = {}
-    for question in chapter_questions_for(request, chapter_id) or []:
+    for question in chapter_questions_for(request, chapter_id, drafts=True) or []:
         answers, correct = by_question.get(question.id, (0, 0))
         topic = topics.setdefault(
             question.topic, TopicInsight(topic=question.topic, answers=0, correct=0)
