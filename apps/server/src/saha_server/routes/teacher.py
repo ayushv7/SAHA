@@ -86,6 +86,7 @@ from saha_server.schemas import (
     ChapterDetail,
     ChapterFile,
     ChapterInsights,
+    Chunk,
     CloudFeatureRequest,
     CloudKeyRequest,
     CloudLogEntry,
@@ -596,6 +597,27 @@ def end_session(request: Request, session_id: int) -> SessionSummary:
     return ended
 
 
+@router.get("/api/teacher/chapters/{chapter_id}/review")
+def content_review(request: Request, chapter_id: int) -> list[Chunk]:
+    """Text to check: low-confidence OCR pages and translations that lost a number or formula."""
+    repo = repo_of(request)
+    if not repo.chapter_owner(chapter_id)[0]:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Chapter not found.")
+    ulr = repo.chapter_ulr(chapter_id)
+    uncertain = ulr.summary().uncertain_pages if ulr else []
+    return repo.review_chunks(chapter_id, uncertain)
+
+
+@router.put("/api/teacher/chapters/{chapter_id}/chunks/{chunk_id}")
+def correct_chunk(
+    request: Request, chapter_id: int, chunk_id: int, body: CorrectLineRequest
+) -> Chunk:
+    corrected = repo_of(request).correct_chunk(chapter_id, chunk_id, body.text.strip())
+    if corrected is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Passage not found.")
+    return corrected
+
+
 @router.put("/api/teacher/sessions/{session_id}/lines/{seq}")
 def correct_line(
     request: Request, session_id: int, seq: int, body: CorrectLineRequest
@@ -681,7 +703,7 @@ async def upload_audio_chunk(
 @router.post("/api/teacher/sessions/{session_id}/notes")
 async def class_notes(request: Request, session_id: int, cloud: bool = False) -> SavedNotes:
     """AI notes from a class transcript; attached to the chapter, so students see them.
-    `cloud=true` uses Grok, only if the school turned cloud notes on."""
+    `cloud=true` uses Groq, only if the school turned cloud notes on."""
     repo = repo_of(request)
     session = repo.session(session_id)
     if session is None:
@@ -734,10 +756,10 @@ def set_cloud_key(request: Request, body: CloudKeyRequest) -> CloudStatus:
 
 @router.get("/api/teacher/cloud/models")
 async def cloud_models(request: Request) -> list[str]:
-    """Model ids change often, so the teacher picks from xAI's current list."""
+    """Model ids change often, so the teacher picks from Groq's current list."""
     cfg = CloudSettings(repo_of(request), settings_of(request)).config()
     if not cfg.api_key:
-        raise HTTPException(status.HTTP_409_CONFLICT, "Enter an xAI API key first.")
+        raise HTTPException(status.HTTP_409_CONFLICT, "Enter an Groq API key first.")
     try:
         return await GrokClient(settings_of(request), cfg.api_key, "").models()
     except CloudUnavailableError as error:
@@ -757,7 +779,7 @@ def set_cloud_feature(
     if body.enabled and not body.disclosure_accepted:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
-            "Confirm the disclosure first: this sends student content to xAI.",
+            "Confirm the disclosure first: this sends student content to Groq.",
         )
     CloudSettings(repo_of(request), settings_of(request)).set_enabled(feature, body.enabled)
     return _cloud_status(request)

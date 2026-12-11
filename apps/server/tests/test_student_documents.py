@@ -186,3 +186,41 @@ def test_photo_of_a_page_is_read_by_ocr(tmp_path: Path) -> None:
         assert done["status"] == "done", done
         assert done["ocr_pages"] == 1
         assert "Resistance" in " ".join(c["text"] for c in done["chapter"]["chunks"])
+
+
+def test_teacher_reviews_and_corrects_flagged_text(tmp_path: Path) -> None:
+    settings = make_settings(tmp_path)
+    with (
+        TestClient(create_student_app(settings)) as student,
+        TestClient(create_teacher_app(settings)) as raw,
+    ):
+        teacher = log_in_teacher(raw)
+        cid = teacher.post(
+            "/api/teacher/chapters",
+            data={"subject": "Science", "title": "Circuits"},
+            files={"pdf": ("c.pdf", CHAPTER_PDF.read_bytes(), "application/pdf")},
+        ).json()["id"]
+        repo = teacher.app.state.repo
+        chunk = student.get(f"/api/chapters/{cid}").json()["chunks"][0]
+        repo.set_chunk_translation(
+            chunk["id"],
+            "Lost a number.",
+            "मूल 8",
+            "Hindi",
+            needs_review=True,
+            translated_by="Local model",
+        )
+        flagged = teacher.get(f"/api/teacher/chapters/{cid}/review").json()
+        assert [c["id"] for c in flagged] == [chunk["id"]]
+        fixed = teacher.put(
+            f"/api/teacher/chapters/{cid}/chunks/{chunk['id']}",
+            json={"text": "The voltage is 8 V."},
+        )
+        assert fixed.json()["needs_review"] is False
+        assert teacher.get(f"/api/teacher/chapters/{cid}/review").json() == []
+        assert (
+            student.get(f"/api/chapters/{cid}").json()["chunks"][0]["text"] == "The voltage is 8 V."
+        )
+        assert student.put(
+            f"/api/teacher/chapters/{cid}/chunks/{chunk['id']}", json={"text": "x"}
+        ).status_code in {404, 405}

@@ -909,6 +909,36 @@ class Repository:
         questions = [QuizQuestion.model_validate(item) for item in raw]
         return questions, str(row["origin"]), bool(row["verified"])
 
+    # ---- content review (Spec2 §7.1) ----
+
+    def review_chunks(self, chapter_id: int, uncertain_pages: list[int]) -> list[Chunk]:
+        """Chunks to check: flagged translations and text on low-confidence OCR pages."""
+        with self.db.connect() as conn:
+            rows = conn.execute(
+                "SELECT id, source, page, text, original_text AS original, original_lang,"
+                " needs_review, translated_by FROM chunks WHERE chapter_id = ? AND"
+                " (needs_review = 1 OR page IN (SELECT value FROM json_each(?)))"
+                " ORDER BY position, id",
+                (chapter_id, json.dumps(uncertain_pages)),
+            ).fetchall()
+        return [Chunk(**dict(r)) for r in rows]
+
+    def correct_chunk(self, chapter_id: int, chunk_id: int, text: str) -> Chunk | None:
+        """A teacher's correction; the tutor's search reads chunks live, so it is re-indexed."""
+        with self.db.connect() as conn:
+            cursor = conn.execute(
+                "UPDATE chunks SET text = ?, needs_review = 0 WHERE id = ? AND chapter_id = ?",
+                (text, chunk_id, chapter_id),
+            )
+            if cursor.rowcount == 0:
+                return None
+            row = conn.execute(
+                "SELECT id, source, page, text, original_text AS original, original_lang,"
+                " needs_review, translated_by FROM chunks WHERE id = ?",
+                (chunk_id,),
+            ).fetchone()
+        return Chunk(**dict(row))
+
     # ---- lesson notes and runtime settings ----
 
     def save_notes(

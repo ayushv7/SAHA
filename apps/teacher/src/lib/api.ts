@@ -1,4 +1,5 @@
 import type {
+  Chunk,
   CloudFeature,
   CloudStatus,
   SavedNotes,
@@ -176,6 +177,10 @@ export const api = {
   },
   deleteSignClip: (id: number) =>
     request<{ deleted: number }>(`/api/teacher/sign-lexicon/${id}`, { method: 'DELETE' }),
+  reviewChunks: (chapterId: number, signal?: AbortSignal) =>
+    request<Chunk[]>(`/api/teacher/chapters/${chapterId}/review`, opt(signal)),
+  correctChunk: (chapterId: number, chunkId: number, text: string) =>
+    request<Chunk>(`/api/teacher/chapters/${chapterId}/chunks/${chunkId}`, json('PUT', { text })),
   studentDocuments: (signal?: AbortSignal) =>
     request<{ count: number }>('/api/teacher/student-documents', opt(signal)),
   deleteStudentDocuments: () =>

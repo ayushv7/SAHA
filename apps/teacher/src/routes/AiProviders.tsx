@@ -11,7 +11,7 @@ const FEATURES: { id: CloudFeature; label: string }[] = [
 ];
 
 /**
- * The optional cloud model (xAI Grok). Local AI stays the default; nothing is sent to the cloud
+ * The optional cloud model (Groq). Local AI stays the default; nothing is sent to the cloud
  * until a feature is turned on here and then chosen for a request. Never set in the student app.
  */
 export function AiProviders() {
@@ -34,9 +34,9 @@ export function AiProviders() {
     <>
       <PageHeader title="AI providers" eyebrow="Settings">
         <p className="lede">
-          SAHA uses the school server’s local AI. You can add xAI Grok as an optional cloud model.
-          It is off until you turn on a feature below, and a failure is shown, never quietly
-          replaced by the other model.
+          SAHA uses the school server’s local AI. You can add Groq as an optional cloud model. It is
+          off until you turn on a feature below, and a failure is shown, never quietly replaced by
+          the other model.
         </p>
       </PageHeader>
       {state.status === 'loading' && <Loading label="Loading AI providers…" />}
@@ -52,14 +52,14 @@ export function AiProviders() {
               const raw = new FormData(event.currentTarget).get('key');
               const key = typeof raw === 'string' ? raw.trim() : '';
               if (!key) {
-                setError('Paste an xAI API key.');
+                setError('Paste an Groq API key.');
                 return;
               }
               event.currentTarget.reset();
               run(api.setCloudKey(key));
             }}
           >
-            <h2>xAI API key</h2>
+            <h2>Groq API key</h2>
             <p>
               {current.configured
                 ? `A key ending in ${current.key_last4 ?? '????'} is stored, encrypted, on the school server.`
@@ -132,7 +132,7 @@ export function AiProviders() {
             <div className="status status--warning">
               <p>
                 <strong>Before turning anything on:</strong> students’ documents, class transcripts
-                or questions will be sent to xAI over the internet. The school is responsible for
+                or questions will be sent to Groq over the internet. The school is responsible for
                 consent, including for students under 18. Outputs are labelled “{current.label}”.
               </p>
               <label className="choice">

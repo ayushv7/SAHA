@@ -236,7 +236,7 @@ function ClassNotesButton({ sessionId }: { sessionId: number }) {
         {state === 'working'
           ? 'Making notes…'
           : cloudOn && cloud
-            ? 'Make class notes with Grok (cloud)'
+            ? 'Make class notes with Groq (cloud)'
             : 'Make class notes with the local AI'}
       </button>
       {cloudOn && (
@@ -248,7 +248,7 @@ function ClassNotesButton({ sessionId }: { sessionId: number }) {
               setCloud(e.target.checked);
             }}
           />{' '}
-          Use Grok (Cloud · online): the transcript is sent to xAI
+          Use Groq (Cloud · online): the transcript is sent to Groq
         </label>
       )}
       {error && <p className="field__error">{error}</p>}
