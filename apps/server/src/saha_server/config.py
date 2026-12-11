@@ -95,6 +95,9 @@ class Settings(BaseSettings):
     xai_timeout_seconds: float = Field(default=60.0, gt=0.0, le=300.0)
     # Encrypts stored API keys; generated into data/secret.key (mode 0600) when unset.
     saha_secret_key: SecretStr | None = None
+    # Development only: serve deterministic lesson-text questions before a teacher approves them,
+    # labelled "Draft — not teacher-checked". Ignored in production.
+    quiz_auto_approve_ulr: bool = False
     student_uploads: bool = True
     student_upload_rate_per_hour: int = Field(default=20, ge=1, le=500)
     student_lesson_retention_days: int = Field(default=90, ge=1, le=3650)

@@ -55,7 +55,7 @@ describe('DiagramVoice', () => {
 
     await user.keyboard('{ArrowRight}{ArrowRight}');
     expect(live()).toHaveTextContent(
-      /^Warning: this label has not been checked by a teacher\. Resistor R2/,
+      /^Unverified label — please confirm with a teacher or peer\. Resistor R2/,
     );
     expect(screen.getByText(/Label not checked by a teacher/)).toBeInTheDocument();
 
@@ -71,7 +71,9 @@ describe('DiagramVoice', () => {
     );
     expect(spoken).toContainEqual(expect.stringMatching(/^Cell\. At the middle left\./));
     expect(spoken).toContainEqual(
-      expect.stringMatching(/^Warning: this label has not been checked by a teacher\. Resistor R2/),
+      expect.stringMatching(
+        /^Unverified label — please confirm with a teacher or peer\. Resistor R2/,
+      ),
     );
   });
 

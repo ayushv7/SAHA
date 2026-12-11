@@ -440,7 +440,7 @@ def get_teacher_quiz(request: Request, chapter_id: int) -> TeacherChapterQuiz:
         return TeacherChapterQuiz(
             chapter_id=chapter_id, questions=questions, origin=origin, verified=verified
         )
-    bundle = chapter_quiz_bundle(request, chapter_id)
+    bundle = chapter_quiz_bundle(request, chapter_id, drafts=True)
     if bundle is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Chapter not found.")
     questions, verified, _ = bundle
@@ -1031,7 +1031,7 @@ def chapter_insights(request: Request, chapter_id: int) -> ChapterInsights:
     chapter = repo.chapter_detail(chapter_id)
     by_question = repo.answers_by_question(chapter_id)
     topics: dict[str, TopicInsight] = {}
-    for question in chapter_questions_for(request, chapter_id) or []:
+    for question in chapter_questions_for(request, chapter_id, drafts=True) or []:
         answers, correct = by_question.get(question.id, (0, 0))
         topic = topics.setdefault(
             question.topic, TopicInsight(topic=question.topic, answers=0, correct=0)

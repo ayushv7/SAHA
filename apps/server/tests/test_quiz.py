@@ -100,6 +100,15 @@ def test_dynamic_ulr_mcq_generation_and_server_remarking(
     assert uploaded.status_code == 201
     cid = uploaded.json()["id"]
 
+    # Generated questions do not reach students until a teacher approves them.
+    waiting = student.get(f"/api/chapters/{cid}/quiz").json()
+    assert waiting["questions"] == []
+    drafts = teacher.get(f"/api/teacher/chapters/{cid}/quiz").json()["questions"]
+    assert len(drafts) >= 1
+    approved = teacher.put(
+        f"/api/teacher/chapters/{cid}/quiz", json={"questions": drafts, "verified": True}
+    )
+    assert approved.status_code == 200, approved.text
     quiz = student.get(f"/api/chapters/{cid}/quiz").json()["questions"]
     assert len(quiz) >= 1
     first = quiz[0]
@@ -223,3 +232,25 @@ def test_teacher_persistent_quiz_and_prod_skips_unverified_fixtures(
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_student_documents_and_dev_drafts_get_labelled_generated_questions(
+    tmp_path: Path,
+) -> None:
+    from saha_server.app import create_student_app, create_teacher_app
+    from tests.conftest import log_in_teacher, make_settings, upload_chapter
+    from tests.test_student_documents import _upload
+
+    settings = make_settings(tmp_path).model_copy(update={"quiz_auto_approve_ulr": True})
+    with (
+        TestClient(create_student_app(settings)) as student,
+        TestClient(create_teacher_app(settings)) as raw,
+    ):
+        teacher = log_in_teacher(raw)
+        text = b"Work done is the product of force and displacement. W = F * d."
+        doc = _upload(student, "mine.txt", text)
+        own = student.get(f"/api/chapters/{doc['chapter_id']}/quiz").json()
+        assert own["source_label"] == "AI-generated practice — check with your teacher"
+        cid = upload_chapter(teacher, notes=False)["id"]
+        served = student.get(f"/api/chapters/{cid}/quiz").json()
+        assert served["source_label"] in {"Verified sample quiz", "Draft — not teacher-checked"}

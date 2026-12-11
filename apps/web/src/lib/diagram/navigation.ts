@@ -92,8 +92,8 @@ export function positionWords({ x, y }: Pick<DiagramNode, 'x' | 'y'>): string {
   return row === 'middle' && column === 'centre' ? 'centre' : `${row} ${column}`;
 }
 
-export const UNVERIFIED_WARNING = 'Warning: this label has not been checked by a teacher.';
-export const EXACT_UNVERIFIED_WARNING = 'Unverified label — please confirm with a teacher or peer.';
+/** The one spoken and shown warning, in the deck and report's wording. */
+export const UNVERIFIED_WARNING = 'Unverified label — please confirm with a teacher or peer.';
 
 /** What DiagramVoice says on arriving at a part. */
 export function describeNode(diagram: Diagram, id: string): string {
@@ -151,7 +151,7 @@ export function nodeVerificationInfo(diagram: Diagram, node: DiagramNode): strin
     ? ` Pending connections: ${pending.map((p) => p.node.label).join(', ')} (not claimed until checked).`
     : '';
   if (!node.verified) {
-    return `${EXACT_UNVERIFIED_WARNING} (${state}).${conf}${ocr} From page ${node.page}.${pendingNote}`;
+    return `${UNVERIFIED_WARNING} (${state}).${conf}${ocr} From page ${node.page}.${pendingNote}`;
   }
   return `Verified (${state}).${conf}${ocr} From page ${node.page}.${pendingNote}`;
 }

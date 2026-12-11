@@ -7,7 +7,7 @@ import {
   deadEndMessage,
   describeNode,
   diagramOverview,
-  EXACT_UNVERIFIED_WARNING,
+  UNVERIFIED_WARNING,
   move,
   nodeById,
   nodeVerificationInfo,
@@ -161,7 +161,7 @@ export function DiagramVoice({ zoomable = false, diagram, chunks, onExit }: Diag
     } else if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
       setShowDetail(true);
-      const warning = current.verified ? '' : ` ${EXACT_UNVERIFIED_WARNING}`;
+      const warning = current.verified ? '' : ` ${UNVERIFIED_WARNING}`;
       say(`${current.label}. ${current.detail} From page ${current.page}.${warning}`);
     } else if (event.key === 'Escape') {
       event.preventDefault();
@@ -354,7 +354,7 @@ export function DiagramVoice({ zoomable = false, diagram, chunks, onExit }: Diag
         <p className="diagram__label">{current.label}</p>
         {!current.verified && (
           <p className="diagram__warning">
-            {EXACT_UNVERIFIED_WARNING} Label not checked by a teacher against page {current.page}.
+            {UNVERIFIED_WARNING} Label not checked by a teacher against page {current.page}.
           </p>
         )}
         <p>

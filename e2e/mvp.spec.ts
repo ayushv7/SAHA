@@ -108,7 +108,7 @@ test('MVP journey: steps 1–7', async ({ browser }) => {
     await canvas.focus();
     for (const key of ['ArrowUp', 'ArrowRight', 'ArrowRight']) await student.keyboard.press(key);
     await expect(student.locator('.diagram [role=status]')).toHaveText(
-      /^Warning: this label has not been checked by a teacher\. Resistor R2/,
+      /^Unverified label — please confirm with a teacher or peer\. Resistor R2/,
     );
     await expectAccessible(student, 'DiagramVoice');
   });
