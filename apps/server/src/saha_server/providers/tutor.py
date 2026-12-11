@@ -743,10 +743,8 @@ class OllamaTutor:
                 invalid_ref_seen = True
             if citation is not None:
                 valid_citations += 1
-            elif (
-                answer_grounding_ratio(text, question, retrieved_chunks)
-                < ANSWER_GROUNDING_THRESHOLD
-            ):
+            else:
+                # Every sentence needs its own validated citation (Spec2 §8.1), or we abstain.
                 ungrounded_sentence = True
             validated_sentences.append(TutorAnswerSentence(text=text, citation=citation))
 
