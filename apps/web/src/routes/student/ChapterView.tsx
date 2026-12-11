@@ -82,7 +82,15 @@ function Chapter({ bundle, onReload }: { bundle: LoadedBundle; onReload: () => v
   const live = chapter.transcripts.find((t) => t.session.status === 'live');
   const { server } = useConnectivity();
   const attempts = useAttempts(chapter.id);
-  const supports = useSupports('chapter', masterySummary(quiz.questions, attempts));
+  const ulr = chapter.ulr_summary;
+  const supports = useSupports(
+    'chapter',
+    masterySummary(quiz.questions, attempts),
+    chapter.id,
+    ulr
+      ? { equations: ulr.equation_count, figures: ulr.figure_count, tables: ulr.table_count }
+      : null,
+  );
   const view = chosenView ?? supports.lessonView;
   const terms = supports.on('key-terms') ? keyTermsFrom(quiz.questions) : null;
   const { hash } = useLocation();
@@ -150,7 +158,7 @@ function Chapter({ bundle, onReload }: { bundle: LoadedBundle; onReload: () => v
                     />
                   )}
                 </div>
-                <WhyThisIsOn supports={supports.inContext} />
+                <WhyThisIsOn supports={supports.inContext} lessonId={chapter.id} />
               </>
             ),
           },

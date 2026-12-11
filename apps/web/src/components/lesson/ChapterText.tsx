@@ -4,7 +4,7 @@ import { Empty } from '../Status';
 import { chapterSections, chunkAnchor } from './chapterSections';
 
 export const CITED_SPAN_ID = 'cited-span';
-const CLOUD_LABEL = 'Cloud · online (Grok)';
+const CLOUD_LABEL = 'Cloud · online (Groq)';
 
 interface ChapterTextProps {
   chunks: Chunk[];

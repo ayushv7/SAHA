@@ -213,8 +213,8 @@ function UploadForm({ options, onDone }: { options: StudentDocumentOptions; onDo
               setCloud(e.target.checked);
             }}
           />{' '}
-          Translate with Grok (Cloud · online) instead of the local AI. Your document is sent to xAI
-          over the internet.
+          Translate with Groq (Cloud · online) instead of the local AI. Your document is sent to
+          Groq over the internet.
         </label>
       )}
       {error && (

@@ -74,7 +74,7 @@ export interface Chunk {
   original_lang?: string | null;
   /** A number, unit or formula did not survive translation; check against the original. */
   needs_review?: boolean;
-  /** "Local model" or "Cloud · online (Grok)". */
+  /** "Local model" or "Cloud · online (Groq)". */
   translated_by?: string | null;
 }
 
@@ -284,7 +284,7 @@ export interface StudentDocumentOptions {
   /** Installed Tesseract packs, e.g. ["eng", "hin"]; "auto" uses all of them. */
   ocr_languages: string[];
   translation: boolean;
-  /** The school turned on Grok translation; the student may choose it per upload. */
+  /** The school turned on Groq translation; the student may choose it per upload. */
   cloud_translation?: boolean;
   max_upload_bytes: number;
 }

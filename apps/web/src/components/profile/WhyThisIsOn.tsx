@@ -1,19 +1,48 @@
+import { useId } from 'react';
 import { Link } from 'react-router';
-import type { Support } from '../../lib/alo';
+import type { Support, SupportId } from '../../lib/alo';
+import { useSession, type OverrideLevel } from '../../stores/session';
 import { useProfile } from '../../stores/settings';
 
+type Overrides = Partial<Record<SupportId, boolean>>;
+
+function without(set: Overrides | undefined, id: SupportId): Overrides {
+  return Object.fromEntries(Object.entries(set ?? {}).filter(([key]) => key !== id));
+}
+
 /** Shows which supports are on here and why, with a switch to override each one. */
-export function WhyThisIsOn({ supports, open = false }: { supports: Support[]; open?: boolean }) {
-  const overrides = useProfile((s) => s.overrides);
-  const update = useProfile((s) => s.update);
+export function WhyThisIsOn({
+  supports,
+  open = false,
+  lessonId,
+}: {
+  supports: Support[];
+  open?: boolean;
+  /** Offers "this lesson only" when set. */
+  lessonId?: number;
+}) {
+  const id = useId();
+  const profile = useProfile();
+  const session = useSession();
+  const level: OverrideLevel =
+    lessonId === undefined && session.level === 'lesson' ? 'saved' : session.level;
   const onCount = supports.filter((s) => s.on).length;
   const ordered = [...supports].sort((a, b) => Number(b.on) - Number(a.on));
+  const key = String(lessonId);
 
+  /** Writes to the chosen level; "Automatic" (undefined) clears the choice at every level. */
   const setOverride = (support: Support, value: boolean | undefined) => {
-    const others = Object.fromEntries(
-      Object.entries(overrides).filter(([key]) => key !== support.id),
-    ) as typeof overrides;
-    update({ overrides: value === undefined ? others : { ...others, [support.id]: value } });
+    const lessons = { ...profile.lessonOverrides };
+    if (lessonId !== undefined) lessons[key] = without(lessons[key], support.id);
+    const saved = without(profile.overrides, support.id);
+    const temp = without(session.overrides, support.id);
+    if (value !== undefined) {
+      if (level === 'saved') saved[support.id] = value;
+      if (level === 'lesson') lessons[key] = { ...lessons[key], [support.id]: value };
+      if (level === 'session') temp[support.id] = value;
+    }
+    profile.update({ overrides: saved, lessonOverrides: lessons });
+    session.setOverrides(temp);
   };
 
   return (
@@ -25,6 +54,21 @@ export function WhyThisIsOn({ supports, open = false }: { supports: Support[]; o
         SAHA chooses these from your <Link to="/profile">pathways</Link>, quiz results, network and
         device. Your own choice always wins.
       </p>
+      <div className="field">
+        <label htmlFor={`${id}-level`}>Keep my changes</label>
+        <select
+          id={`${id}-level`}
+          value={level}
+          onChange={(e) => {
+            const next = e.target.value;
+            session.setLevel(next === 'lesson' || next === 'session' ? next : 'saved');
+          }}
+        >
+          <option value="saved">Always</option>
+          {lessonId !== undefined && <option value="lesson">For this lesson only</option>}
+          <option value="session">Until I close SAHA</option>
+        </select>
+      </div>
       <ul className="why__list" aria-label="Supports on this screen">
         {ordered.map((s) => (
           <li key={s.id} className={s.on ? 'why__item why__item--on' : 'why__item'}>
