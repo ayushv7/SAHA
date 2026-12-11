@@ -5,9 +5,7 @@ Everything except health and sign-in needs a teacher login; writes also need the
 
 import asyncio
 import contextlib
-import hashlib
-import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Annotated
 
@@ -17,6 +15,7 @@ from fastapi import (
     File,
     Form,
     HTTPException,
+    Query,
     Request,
     Response,
     UploadFile,
@@ -35,8 +34,13 @@ from saha_server.auth import (
     start_login,
     teacher_websocket_allowed,
 )
-from saha_server.chunking import TextChunk, chunk_notes, chunk_pages
-from saha_server.config import Settings
+from saha_server.ingest import (
+    delete_documents,
+    process_and_save_chapter,
+    read_limited,
+    run_upload_job,
+    store_file,
+)
 from saha_server.lan import lan_address
 from saha_server.observability import probe_readiness
 from saha_server.pdf import UnreadablePdfError
@@ -51,7 +55,6 @@ from saha_server.providers.speech import (
 from saha_server.quiz import generate_chapter_quiz, validate_question_grounding
 from saha_server.repository import (
     NewFile,
-    Repository,
     SessionAlreadyLiveError,
     SessionNotLiveError,
 )
@@ -61,6 +64,7 @@ from saha_server.routes.deps import (
     chapter_quiz_bundle,
     checked_diagrams,
     fingerprint,
+    guard_owned_content,
     repo_of,
     settings_of,
     speech_of,
@@ -72,7 +76,6 @@ from saha_server.schemas import (
     ChapterDetail,
     ChapterFile,
     ChapterInsights,
-    ChunkSource,
     CorrectLineRequest,
     Diagram,
     Overview,
@@ -93,18 +96,15 @@ from saha_server.schemas import (
     VerifyLabelRequest,
 )
 from saha_server.ulr_extractor import (
-    ProgressCallback,
-    extract_chapter_ulr,
     image_to_single_page_pdf,
     normalize_ocr_language,
     safe_filename,
     validate_pdf_bytes,
     validate_upload_signature,
 )
-from saha_server.upload_jobs import UploadJobStore
 
 public = APIRouter()
-router = APIRouter(dependencies=[Depends(require_teacher)])
+router = APIRouter(dependencies=[Depends(require_teacher), Depends(guard_owned_content)])
 
 DOCUMENT_SUFFIXES = {".pdf", ".png", ".jpg", ".jpeg"}
 NOTES_SUFFIXES = {".txt", ".md"}
@@ -219,172 +219,6 @@ def log_out(request: Request, response: Response) -> AuthStatus:
 # ---------- uploads ----------
 
 
-async def _read_limited(upload: UploadFile, limit: int, label: str) -> bytes:
-    data = await upload.read(limit + 1)
-    if len(data) > limit:
-        raise HTTPException(
-            status.HTTP_413_CONTENT_TOO_LARGE,
-            f"The {label} is larger than {limit // (1024 * 1024)} MB.",
-        )
-    if not data:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"The {label} is empty.")
-    return data
-
-
-def _store(files_dir: Path, data: bytes, suffix: str) -> str:
-    stored_name = f"{uuid.uuid4().hex}{suffix}"
-    (files_dir / stored_name).write_bytes(data)
-    return stored_name
-
-
-def _process_and_save_chapter(
-    *,
-    settings: Settings,
-    repo: Repository,
-    subject: str,
-    title: str,
-    educational_level: str | None,
-    doc_name: str,
-    doc_suffix: str,
-    doc_media_type: str,
-    raw_doc_bytes: bytes,
-    pdf_bytes: bytes,
-    notes_file: tuple[str, str, bytes, str] | None,
-    ocr_language: str | None,
-    on_progress: ProgressCallback | None = None,
-) -> ChapterDetail:
-    extracted = extract_chapter_ulr(
-        pdf_bytes,
-        subject=subject,
-        title=title,
-        educational_level=educational_level,
-        original_filename=doc_name,
-        settings=settings,
-        repo=repo,
-        ocr_language=ocr_language,
-        on_progress=on_progress,
-    )
-    chunks: list[tuple[ChunkSource, TextChunk]] = [("pdf", c) for c in chunk_pages(extracted.pages)]
-
-    files_dir = settings.files_dir
-    files_dir.mkdir(parents=True, exist_ok=True)
-    stored_doc = _store(files_dir, raw_doc_bytes, doc_suffix)
-    new_files = [
-        NewFile(
-            kind="pdf",
-            filename=doc_name,
-            stored_name=stored_doc,
-            media_type=doc_media_type,
-            size_bytes=len(raw_doc_bytes),
-        )
-    ]
-
-    if notes_file is not None:
-        notes_name, notes_suffix, notes_bytes, notes_text = notes_file
-        chunks.extend(("notes", c) for c in chunk_notes(notes_text))
-        new_files.append(
-            NewFile(
-                kind="notes",
-                filename=notes_name,
-                stored_name=_store(files_dir, notes_bytes, notes_suffix),
-                media_type="text/markdown" if notes_suffix == ".md" else "text/plain",
-                size_bytes=len(notes_bytes),
-            )
-        )
-
-    pdf_sha256 = hashlib.sha256(raw_doc_bytes).hexdigest()
-    chapter_id = repo.create_chapter(
-        subject,
-        title,
-        pdf_sha256,
-        new_files,
-        chunks,
-        ulr=extracted.ulr.model_copy(update={"pdf_sha256": pdf_sha256}),
-    )
-    detail = repo.chapter_detail(chapter_id)
-    if detail is None:
-        raise ValueError("Chapter not found after save.")
-    return detail
-
-
-async def _run_upload_job(
-    *,
-    job_id: str,
-    jobs: UploadJobStore,
-    ocr_semaphore: asyncio.Semaphore,
-    settings: Settings,
-    repo: Repository,
-    subject: str,
-    title: str,
-    educational_level: str | None,
-    doc_name: str,
-    doc_suffix: str,
-    doc_media_type: str,
-    raw_doc_bytes: bytes,
-    pdf_bytes: bytes,
-    notes_file: tuple[str, str, bytes, str] | None,
-    ocr_language: str | None,
-) -> None:
-    def report(current_page: int, total_pages: int, stage: str, ocr_pages: int) -> None:
-        verb = (
-            "Running local OCR"
-            if stage == "ocr"
-            else ("Structuring lesson" if stage == "structuring" else "Reading document")
-        )
-        jobs.update(
-            job_id,
-            status="processing",
-            stage=stage,
-            current_page=current_page,
-            total_pages=total_pages,
-            ocr_pages=ocr_pages,
-            message=f"{verb} ({current_page}/{total_pages})...",
-        )
-
-    try:
-        jobs.update(job_id, status="processing", stage="reading", message="Processing document...")
-        async with ocr_semaphore:
-            detail = await asyncio.to_thread(
-                _process_and_save_chapter,
-                settings=settings,
-                repo=repo,
-                subject=subject,
-                title=title,
-                educational_level=educational_level,
-                doc_name=doc_name,
-                doc_suffix=doc_suffix,
-                doc_media_type=doc_media_type,
-                raw_doc_bytes=raw_doc_bytes,
-                pdf_bytes=pdf_bytes,
-                notes_file=notes_file,
-                ocr_language=ocr_language,
-                on_progress=report,
-            )
-        pages = detail.ulr_summary.total_pages if detail.ulr_summary else 0
-        ocr_pages = detail.ulr_summary.ocr_pages if detail.ulr_summary else 0
-        jobs.update(
-            job_id,
-            status="done",
-            stage="done",
-            current_page=pages,
-            total_pages=pages,
-            ocr_pages=ocr_pages,
-            message=f"Ready ({pages} pages, {ocr_pages} OCR).",
-            chapter_id=detail.id,
-            chapter=detail,
-        )
-    except UnreadablePdfError as error:
-        jobs.update(job_id, status="error", stage="error", error=str(error), message=str(error))
-    except Exception as error:  # noqa: BLE001 - report clean error to polling client
-        jobs.update(
-            job_id,
-            status="error",
-            stage="error",
-            error=f"Upload failed: {error}",
-            message="Processing failed.",
-        )
-
-
 @router.post("/api/teacher/chapters", status_code=status.HTTP_201_CREATED)
 async def upload_chapter(
     request: Request,
@@ -413,7 +247,7 @@ async def upload_chapter(
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
 
     doc_name = safe_filename(pdf.filename, "chapter.pdf")
-    raw_doc_bytes = await _read_limited(pdf, settings.max_upload_bytes, "chapter file")
+    raw_doc_bytes = await read_limited(pdf, settings.max_upload_bytes, "chapter file")
     try:
         doc_suffix, doc_media_type = validate_upload_signature(
             doc_name, raw_doc_bytes, DOCUMENT_SUFFIXES
@@ -431,7 +265,7 @@ async def upload_chapter(
     notes_file: tuple[str, str, bytes, str] | None = None
     if notes is not None and notes.filename:
         notes_name = safe_filename(notes.filename, "notes.txt")
-        notes_bytes = await _read_limited(notes, settings.max_upload_bytes, "notes file")
+        notes_bytes = await read_limited(notes, settings.max_upload_bytes, "notes file")
         try:
             notes_suffix, _ = validate_upload_signature(notes_name, notes_bytes, NOTES_SUFFIXES)
         except UnreadablePdfError as error:
@@ -444,7 +278,7 @@ async def upload_chapter(
         jobs = upload_jobs_of(request)
         job = jobs.create(total_pages=total_pages, message=f"Queued {total_pages} pages...")
         task = asyncio.create_task(
-            _run_upload_job(
+            run_upload_job(
                 job_id=job.job_id,
                 jobs=jobs,
                 ocr_semaphore=ocr_sem,
@@ -471,7 +305,7 @@ async def upload_chapter(
     try:
         async with ocr_sem:
             return await asyncio.to_thread(
-                _process_and_save_chapter,
+                process_and_save_chapter,
                 settings=settings,
                 repo=repo,
                 subject=subject,
@@ -501,6 +335,30 @@ def delete_chapter(request: Request, chapter_id: int) -> dict[str, int]:
         if candidate.is_relative_to(files_dir.resolve()):
             candidate.unlink(missing_ok=True)
     return {"deleted": chapter_id}
+
+
+@router.get("/api/teacher/student-documents")
+def student_document_count(request: Request) -> dict[str, int]:
+    """How many private student documents the server holds; their content stays private."""
+    return {"count": len(repo_of(request).student_documents_before(None))}
+
+
+@router.delete("/api/teacher/student-documents")
+def delete_student_documents(
+    request: Request, older_than_days: Annotated[int | None, Query(ge=0, le=3650)] = None
+) -> dict[str, int]:
+    """Bulk delete students' own documents (all, or those older than N days)."""
+    cutoff = (
+        (datetime.now(UTC) - timedelta(days=older_than_days)).isoformat(timespec="seconds")
+        if older_than_days is not None
+        else None
+    )
+    repo = repo_of(request)
+    return {
+        "deleted": delete_documents(
+            repo, settings_of(request), repo.student_documents_before(cutoff)
+        )
+    }
 
 
 @router.get("/api/teacher/chapters/{chapter_id}/quiz")
@@ -618,7 +476,7 @@ async def share_file(
     """Shares a file with the class: it appears in the chapter for every student."""
     settings = settings_of(request)
     name = safe_filename(file.filename, "shared.txt")
-    data = await _read_limited(file, settings.max_upload_bytes, "file")
+    data = await read_limited(file, settings.max_upload_bytes, "file")
     try:
         suffix, media_type = validate_upload_signature(name, data, set(SHARED_TYPES))
     except UnreadablePdfError as error:
@@ -632,7 +490,7 @@ async def share_file(
         NewFile(
             kind="shared",
             filename=name,
-            stored_name=_store(settings.files_dir, data, suffix),
+            stored_name=store_file(settings.files_dir, data, suffix),
             media_type=media_type,
             size_bytes=len(data),
         ),
@@ -702,7 +560,7 @@ async def upload_audio_chunk(
         raise HTTPException(status.HTTP_409_CONFLICT, "This class has already ended.")
 
     settings = settings_of(request)
-    audio_bytes = await _read_limited(audio, settings.max_audio_chunk_bytes, "audio chunk")
+    audio_bytes = await read_limited(audio, settings.max_audio_chunk_bytes, "audio chunk")
 
     if offset_ms is not None:
         base_offset_ms = offset_ms
@@ -737,7 +595,7 @@ async def upload_audio_chunk(
             suffix = ".bin"
         session_audio_dir = settings.audio_dir / f"session-{session_id}"
         session_audio_dir.mkdir(parents=True, exist_ok=True)
-        _store(session_audio_dir, audio_bytes, suffix)
+        store_file(session_audio_dir, audio_bytes, suffix)
         retained = True
 
     entries = [(seg.text, base_offset_ms + round(seg.start_s * 1000)) for seg in segments]
@@ -966,7 +824,7 @@ async def analyze_chapter_diagram(
 
     if image is not None and image.filename:
         image_name = safe_filename(image.filename, "diagram.png")
-        image_bytes = await _read_limited(image, settings.max_upload_bytes, "diagram image")
+        image_bytes = await read_limited(image, settings.max_upload_bytes, "diagram image")
         try:
             validate_upload_signature(image_name, image_bytes, {".png", ".jpg", ".jpeg"})
         except UnreadablePdfError as error:

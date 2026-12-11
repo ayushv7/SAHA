@@ -284,8 +284,23 @@ CREATE TABLE IF NOT EXISTS chapter_quizzes (
 );
 """
 
+# Student documents (Spec2 §0.2): a chapter row owned by a device (NULL = class chapter), and
+# a machine translation kept next to the original text of each chunk.
+_V9_STUDENT_DOCUMENTS = """
+ALTER TABLE chapters ADD COLUMN owner_hash TEXT;
+ALTER TABLE chunks ADD COLUMN original_text TEXT;
+ALTER TABLE chunks ADD COLUMN original_lang TEXT;
+ALTER TABLE chunks ADD COLUMN needs_review INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX IF NOT EXISTS chapters_owner ON chapters(owner_hash);
+"""
+
 Migration = str | Callable[[sqlite3.Connection], None]
-ALL_MIGRATIONS: list[Migration] = [*MIGRATIONS, _repair_v6_schema, _V8_PERSISTENCE]
+ALL_MIGRATIONS: list[Migration] = [
+    *MIGRATIONS,
+    _repair_v6_schema,
+    _V8_PERSISTENCE,
+    _V9_STUDENT_DOCUMENTS,
+]
 CURRENT_SCHEMA_VERSION = len(ALL_MIGRATIONS)
 
 

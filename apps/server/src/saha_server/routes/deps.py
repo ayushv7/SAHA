@@ -1,6 +1,11 @@
 """Accessors for app state, shared by the route modules."""
 
+import hashlib
+import hmac
+import re
+
 from fastapi import HTTPException, Request, status
+from starlette.requests import HTTPConnection
 
 from saha_server.config import Settings
 from saha_server.providers.diagram import DiagramExtractor
@@ -149,3 +154,36 @@ def checked_diagrams(request: Request, pdf_sha256: str | None) -> list[Diagram]:
         origin = "teacher-verified" if (had_teacher_edit and all_checked) else d.origin
         out.append(d.model_copy(update={"nodes": nodes, "edges": edges, "origin": origin}))
     return out
+
+
+# ---- student documents: owned by an anonymous device token (Spec2 §0.2, §7.2) ----
+
+DEVICE_COOKIE = "saha_device"
+_DEVICE_TOKEN = re.compile(r"[0-9a-f]{32}")
+
+
+def hash_device_token(token: str) -> str:
+    return hashlib.sha256(token.encode("ascii")).hexdigest()
+
+
+def device_hash(request: HTTPConnection) -> str | None:
+    """SHA-256 of this browser's device cookie; the raw token is never stored."""
+    token = request.cookies.get(DEVICE_COOKIE, "")
+    return hash_device_token(token) if _DEVICE_TOKEN.fullmatch(token) else None
+
+
+def guard_owned_content(request: HTTPConnection) -> None:
+    """Router dependency: a student's own document, and its files, exist only for that device.
+    Everyone else (other students, the class, the teacher console) gets a plain 404."""
+    params = request.path_params
+    repo: Repository = request.app.state.repo
+    if str(params.get("chapter_id", "")).isdigit():
+        exists, owner = repo.chapter_owner(int(params["chapter_id"]))
+    elif str(params.get("file_id", "")).isdigit():
+        exists, owner = repo.file_owner(int(params["file_id"]))
+    else:
+        return
+    if exists and owner is not None:
+        mine = device_hash(request)
+        if mine is None or not hmac.compare_digest(owner, mine):
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Not found.")

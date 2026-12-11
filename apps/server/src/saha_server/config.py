@@ -79,6 +79,13 @@ class Settings(BaseSettings):
     ollama_tags_cache_seconds: float = Field(default=30.0, ge=0.0, le=3600.0)
     tutor_rate_limit_per_minute: int = Field(default=30, ge=1, le=300)
 
+    # Student documents in other languages are translated to English by the local model.
+    # Off keeps tests deterministic; .env.example turns it on.
+    translation: Literal["off", "ollama"] = "off"
+    student_uploads: bool = True
+    student_upload_rate_per_hour: int = Field(default=20, ge=1, le=500)
+    student_lesson_retention_days: int = Field(default=90, ge=1, le=3650)
+
     diagram: Literal["preverified", "ocr", "gemini"] = "preverified"
     diagram_dir: str = "diagrams"
     diagram_confidence_threshold: float = Field(default=0.80, ge=0.0, le=1.0)

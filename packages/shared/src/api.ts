@@ -69,6 +69,11 @@ export interface Chunk {
   /** 1-based PDF page, or null for notes and transcripts. */
   page: number | null;
   text: string;
+  /** Set when `text` is a machine translation: the source text and its language name. */
+  original?: string | null;
+  original_lang?: string | null;
+  /** A number, unit or formula did not survive translation; check against the original. */
+  needs_review?: boolean;
 }
 
 export interface TranscriptLine {
@@ -261,7 +266,7 @@ export interface UlrDocument {
 export interface UploadJobStatus {
   job_id: string;
   status: 'queued' | 'processing' | 'done' | 'error';
-  stage: 'queued' | 'reading' | 'ocr' | 'structuring' | 'saving' | 'done' | 'error';
+  stage: 'queued' | 'reading' | 'ocr' | 'structuring' | 'translating' | 'saving' | 'done' | 'error';
   current_page: number;
   total_pages: number;
   ocr_pages: number;
@@ -269,6 +274,15 @@ export interface UploadJobStatus {
   chapter_id?: number | null;
   chapter?: ChapterDetail | null;
   error?: string | null;
+}
+
+/** What the student server accepts for "My documents". */
+export interface StudentDocumentOptions {
+  enabled: boolean;
+  /** Installed Tesseract packs, e.g. ["eng", "hin"]; "auto" uses all of them. */
+  ocr_languages: string[];
+  translation: boolean;
+  max_upload_bytes: number;
 }
 
 export interface ApiError {

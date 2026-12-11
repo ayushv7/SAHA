@@ -8,10 +8,12 @@ import type {
   QuizAttempt,
   SessionStatus,
   SessionSummary,
+  StudentDocumentOptions,
   SyncResult,
   TutorAskRequest,
   TutorAskResponse,
   TutorPack,
+  UploadJobStatus,
 } from '@saha/shared';
 
 export class ApiRequestError extends Error {
@@ -101,6 +103,23 @@ export const api = {
     request<SessionSummary[]>(`/api/sessions?status=${status}`, signal ? { signal } : {}),
   session: (id: number, signal?: AbortSignal) =>
     request<SessionSummary>(`/api/sessions/${id}`, signal ? { signal } : {}),
+  documentOptions: (signal?: AbortSignal) =>
+    request<StudentDocumentOptions>('/api/student/documents/options', signal ? { signal } : {}),
+  documents: (signal?: AbortSignal) =>
+    request<ChapterSummary[]>('/api/student/documents', signal ? { signal } : {}),
+  uploadDocument: (file: File, language: string) => {
+    const body = new FormData();
+    body.set('file', file);
+    body.set('language', language);
+    return request<UploadJobStatus>('/api/student/documents', { method: 'POST', body });
+  },
+  documentJob: (jobId: string, signal?: AbortSignal) =>
+    request<UploadJobStatus>(
+      `/api/student/documents/jobs/${encodeURIComponent(jobId)}`,
+      signal ? { signal } : {},
+    ),
+  deleteDocument: (id: number) =>
+    request<{ deleted: number }>(`/api/student/documents/${id}`, { method: 'DELETE' }),
 };
 
 export function errorMessage(error: unknown): string {

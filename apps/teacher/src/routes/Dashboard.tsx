@@ -302,8 +302,55 @@ export function Dashboard() {
               </ul>
             </section>
           )}
+          <StudentDocuments />
         </div>
       )}
     </>
+  );
+}
+
+/** Students' own uploads stay private: the console shows only how many, and can delete them all. */
+function StudentDocuments() {
+  const id = useId();
+  const { state, reload } = useAsync((signal) => api.studentDocuments(signal), 'student-docs');
+  const [result, setResult] = useState<string | null>(null);
+  return (
+    <section className="dash-card dash-card--stats" aria-labelledby={`${id}-docs`}>
+      <h2 id={`${id}-docs`}>Students’ own documents</h2>
+      <p className="field__hint">
+        Private to each student’s device. You cannot open them; they are deleted automatically after
+        the retention period.
+      </p>
+      {state.status === 'loading' && <Loading label="Counting documents…" />}
+      {state.status === 'error' && (
+        <ErrorState title="Could not count documents." error={state.error} onRetry={reload} />
+      )}
+      {state.status === 'success' && (
+        <>
+          <p>{state.data.count} document(s) stored.</p>
+          {state.data.count > 0 && (
+            <button
+              type="button"
+              className="button button--secondary"
+              onClick={() => {
+                if (!window.confirm('Delete every student document on this server?')) return;
+                api.deleteStudentDocuments().then(
+                  ({ deleted }) => {
+                    setResult(`Deleted ${deleted} document(s).`);
+                    reload();
+                  },
+                  (error: unknown) => {
+                    setResult(errorMessage(error));
+                  },
+                );
+              }}
+            >
+              Delete all student documents
+            </button>
+          )}
+        </>
+      )}
+      <p role="status">{result}</p>
+    </section>
   );
 }

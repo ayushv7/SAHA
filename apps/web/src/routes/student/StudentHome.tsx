@@ -17,6 +17,9 @@ export function StudentHome() {
         <p className="lede">
           Pick a subject and a chapter. Everything here works without internet.
         </p>
+        <p>
+          <Link to="/learn/documents">My documents</Link>: upload your own notes, pages and photos.
+        </p>
       </PageHeader>
       {state.status === 'loading' && <Loading label="Loading chapters…" />}
       {state.status === 'error' && (

@@ -124,6 +124,29 @@ def normalize_ocr_language(value: str) -> str:
     return cleaned
 
 
+def installed_ocr_languages() -> list[str]:
+    """Tesseract language packs on this server (3-letter codes), or [] without Tesseract."""
+    binary = shutil.which("tesseract")
+    if binary is None:
+        return []
+    try:
+        proc = subprocess.run(  # noqa: S603 - fixed binary and argument
+            [binary, "--list-langs"], capture_output=True, text=True, timeout=5.0, check=False
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    langs = (line.strip() for line in proc.stdout.splitlines()[1:])
+    return sorted(lang for lang in langs if re.fullmatch(r"[a-z]{3}", lang))
+
+
+def install_hint(language: str) -> str:
+    return (
+        f"The '{language}' OCR language pack is not installed on the school server."
+        f" Fedora: sudo dnf install tesseract-langpack-{language}."
+        f" Debian or Docker: apt-get install tesseract-ocr-{language}."
+    )
+
+
 _SAFE_NAME_RE = re.compile(r"[^\w.\- ()]+")
 
 _UPLOAD_TYPES: dict[str, str] = {
@@ -133,6 +156,7 @@ _UPLOAD_TYPES: dict[str, str] = {
     ".jpeg": "image/jpeg",
     ".txt": "text/plain",
     ".md": "text/markdown",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 }
 
 
@@ -178,6 +202,10 @@ def validate_upload_signature(
             doc.close()
         except (RuntimeError, ValueError, pymupdf.FileDataError) as err:
             raise UnreadablePdfError("This JPEG image could not be decoded.") from err
+        return suffix, media_type
+    if suffix == ".docx":
+        if not data.startswith(b"PK\x03\x04"):
+            raise UnreadablePdfError("The file header is not a valid DOCX document.")
         return suffix, media_type
     if b"\x00" in data:
         raise UnreadablePdfError("Text or Markdown files cannot contain binary data.")

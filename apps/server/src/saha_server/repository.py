@@ -93,11 +93,13 @@ class Repository:
         files: list[NewFile],
         chunks: list[tuple[ChunkSource, TextChunk]],
         ulr: UlrDocument | None = None,
+        owner_hash: str | None = None,
     ) -> int:
         with self.db.connect() as conn:
             cursor = conn.execute(
-                "INSERT INTO chapters (subject, title, pdf_sha256, created_at) VALUES (?, ?, ?, ?)",
-                (subject, title, pdf_sha256, now_iso()),
+                "INSERT INTO chapters (subject, title, pdf_sha256, created_at, owner_hash)"
+                " VALUES (?, ?, ?, ?, ?)",
+                (subject, title, pdf_sha256, now_iso(), owner_hash),
             )
             chapter_id = cursor.lastrowid
             if chapter_id is None:
@@ -139,9 +141,57 @@ class Repository:
     def list_chapters(self) -> list[ChapterSummary]:
         with self.db.connect() as conn:
             rows = conn.execute(
-                "SELECT id, subject, title, created_at FROM chapters ORDER BY subject, id"
+                "SELECT id, subject, title, created_at FROM chapters"
+                " WHERE owner_hash IS NULL ORDER BY subject, id"
             ).fetchall()
         return [ChapterSummary(**dict(row)) for row in rows]
+
+    def owned_chapters(self, owner_hash: str) -> list[ChapterSummary]:
+        """A device's own documents, newest first."""
+        with self.db.connect() as conn:
+            rows = conn.execute(
+                "SELECT id, subject, title, created_at FROM chapters"
+                " WHERE owner_hash = ? ORDER BY id DESC",
+                (owner_hash,),
+            ).fetchall()
+        return [ChapterSummary(**dict(row)) for row in rows]
+
+    def chapter_owner(self, chapter_id: int) -> tuple[bool, str | None]:
+        """(chapter exists, owning device hash or None for a class chapter)."""
+        with self.db.connect() as conn:
+            row = conn.execute(
+                "SELECT owner_hash FROM chapters WHERE id = ?", (chapter_id,)
+            ).fetchone()
+        return (row is not None, row["owner_hash"] if row else None)
+
+    def file_owner(self, file_id: int) -> tuple[bool, str | None]:
+        with self.db.connect() as conn:
+            row = conn.execute(
+                "SELECT c.owner_hash FROM files f JOIN chapters c ON c.id = f.chapter_id"
+                " WHERE f.id = ?",
+                (file_id,),
+            ).fetchone()
+        return (row is not None, row["owner_hash"] if row else None)
+
+    def set_chunk_translation(
+        self, chunk_id: int, text: str, original: str, lang: str, *, needs_review: bool
+    ) -> None:
+        with self.db.connect() as conn:
+            conn.execute(
+                "UPDATE chunks SET text = ?, original_text = ?, original_lang = ?,"
+                " needs_review = ? WHERE id = ?",
+                (text, original, lang, int(needs_review), chunk_id),
+            )
+
+    def student_documents_before(self, cutoff_iso: str | None) -> list[int]:
+        """Ids of student-owned chapters created before `cutoff_iso` (all when None)."""
+        with self.db.connect() as conn:
+            rows = conn.execute(
+                "SELECT id FROM chapters WHERE owner_hash IS NOT NULL"
+                " AND (? IS NULL OR created_at < ?)",
+                (cutoff_iso, cutoff_iso),
+            ).fetchall()
+        return [int(r["id"]) for r in rows]
 
     def chapter_detail(self, chapter_id: int) -> ChapterDetail | None:
         with self.db.connect() as conn:
@@ -155,7 +205,8 @@ class Repository:
                 (chapter_id,),
             ).fetchall()
             chunks = conn.execute(
-                "SELECT id, source, page, text FROM chunks WHERE chapter_id = ?"
+                "SELECT id, source, page, text, original_text AS original, original_lang,"
+                " needs_review FROM chunks WHERE chapter_id = ?"
                 " ORDER BY position, id",
                 (chapter_id,),
             ).fetchall()
@@ -194,7 +245,8 @@ class Repository:
             if chapter is None:
                 return (False, None, [])
             rows = conn.execute(
-                "SELECT id, source, page, text FROM chunks WHERE chapter_id = ?"
+                "SELECT id, source, page, text, original_text AS original, original_lang,"
+                " needs_review FROM chunks WHERE chapter_id = ?"
                 " ORDER BY position, id",
                 (chapter_id,),
             ).fetchall()
@@ -233,7 +285,10 @@ class Repository:
     def create_session(self, chapter_id: int) -> SessionSummary | None:
         """Starts a session; None if the chapter does not exist."""
         with self.db.connect() as conn:
-            exists = conn.execute("SELECT 1 FROM chapters WHERE id = ?", (chapter_id,)).fetchone()
+            # A student's own document is never taught to a class.
+            exists = conn.execute(
+                "SELECT 1 FROM chapters WHERE id = ? AND owner_hash IS NULL", (chapter_id,)
+            ).fetchone()
             if exists is None:
                 return None
             live = conn.execute(
@@ -437,7 +492,9 @@ class Repository:
 
     def add_file(self, chapter_id: int, file: NewFile) -> ChapterFile | None:
         with self.db.connect() as conn:
-            exists = conn.execute("SELECT 1 FROM chapters WHERE id = ?", (chapter_id,)).fetchone()
+            exists = conn.execute(
+                "SELECT 1 FROM chapters WHERE id = ? AND owner_hash IS NULL", (chapter_id,)
+            ).fetchone()
             if exists is None:
                 return None
             cursor = conn.execute(
@@ -563,7 +620,9 @@ class Repository:
     def totals(self) -> tuple[int, int, int, int]:
         """(chapters, classes held, answers, correct answers)."""
         with self.db.connect() as conn:
-            (chapters,) = conn.execute("SELECT COUNT(*) FROM chapters").fetchone()
+            (chapters,) = conn.execute(
+                "SELECT COUNT(*) FROM chapters WHERE owner_hash IS NULL"
+            ).fetchone()
             (classes,) = conn.execute("SELECT COUNT(*) FROM sessions").fetchone()
             answers, correct = conn.execute(
                 "SELECT COUNT(*), COALESCE(SUM(correct), 0) FROM quiz_attempts"
@@ -573,7 +632,8 @@ class Repository:
     def recent_chapters(self, limit: int = 5) -> list[ChapterSummary]:
         with self.db.connect() as conn:
             rows = conn.execute(
-                "SELECT id, subject, title, created_at FROM chapters ORDER BY id DESC LIMIT ?",
+                "SELECT id, subject, title, created_at FROM chapters"
+                " WHERE owner_hash IS NULL ORDER BY id DESC LIMIT ?",
                 (limit,),
             ).fetchall()
         return [ChapterSummary(**dict(row)) for row in rows]

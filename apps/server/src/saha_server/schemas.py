@@ -81,6 +81,11 @@ class Chunk(BaseModel):
     source: ChunkSource
     page: int | None
     text: str
+    # Set when `text` is a machine translation: the source text and its language.
+    original: str | None = None
+    original_lang: str | None = None
+    # Numbers, units or formulas did not survive translation; check against the original.
+    needs_review: bool = False
 
 
 class TranscriptLine(BaseModel):
@@ -400,10 +405,20 @@ class ChapterInsights(BaseModel):
     topics: list[TopicInsight]
 
 
+class StudentDocumentOptions(BaseModel):
+    enabled: bool
+    # Installed Tesseract packs, e.g. ["eng", "hin"]; "auto" uses all of them.
+    ocr_languages: list[str]
+    translation: bool
+    max_upload_bytes: int
+
+
 class UploadJobStatus(BaseModel):
     job_id: str
     status: Literal["queued", "processing", "done", "error"]
-    stage: Literal["queued", "reading", "ocr", "structuring", "saving", "done", "error"]
+    stage: Literal[
+        "queued", "reading", "ocr", "structuring", "translating", "saving", "done", "error"
+    ]
     current_page: int = 0
     total_pages: int = 0
     ocr_pages: int = 0

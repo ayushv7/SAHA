@@ -3,7 +3,7 @@
 import logging
 import sqlite3
 
-from fastapi import APIRouter, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import FileResponse
 
 from saha_server.routes.deps import (
@@ -11,6 +11,7 @@ from saha_server.routes.deps import (
     checked_diagrams,
     diagrams_of,
     fingerprint,
+    guard_owned_content,
     repo_of,
     settings_of,
     tutor_of,
@@ -27,7 +28,8 @@ from saha_server.schemas import (
 )
 from saha_server.ulr import Provenance, UlrTextBlock
 
-router = APIRouter()
+# Every route with a chapter_id or file_id hides other devices' own documents.
+router = APIRouter(dependencies=[Depends(guard_owned_content)])
 log = logging.getLogger(__name__)
 
 

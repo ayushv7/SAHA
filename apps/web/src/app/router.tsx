@@ -8,6 +8,7 @@ import { NotFound } from '../routes/NotFound';
 import { ProfilePage } from '../routes/ProfilePage';
 import { ProgressPage } from '../routes/ProgressPage';
 import { JoinClass } from '../routes/classroom/JoinClass';
+import { DocumentsPage } from '../routes/student/DocumentsPage';
 import { PathwaysPage } from '../routes/pathways/PathwaysPage';
 import { PathwayHub } from '../routes/pathways/PathwayHub';
 import { StudentHome } from '../routes/student/StudentHome';
@@ -36,6 +37,7 @@ export const routes = [
           { path: 'classroom', element: <JoinClass /> },
           { path: 'classroom/:sessionId', element: <LiveCaptions /> },
           { path: 'learn', element: <StudentHome /> },
+          { path: 'learn/documents', element: <DocumentsPage /> },
           { path: 'learn/:chapterId', element: <ChapterView /> },
           { path: 'learn/:chapterId/quiz', element: <QuizPage /> },
           { path: 'learn/:chapterId/diagram/:diagramId', element: <DiagramPage /> },

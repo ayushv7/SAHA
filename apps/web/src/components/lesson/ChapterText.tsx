@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { Fragment, useId } from 'react';
 import type { Chunk, Citation } from '@saha/shared';
 import { Empty } from '../Status';
 import { chapterSections, chunkAnchor } from './chapterSections';
@@ -26,6 +26,38 @@ function ChunkBody({ chunk, cited }: { chunk: Chunk; cited: Citation | null }) {
   );
 }
 
+/** BCP 47 tags for the languages the server can translate from, so screen readers switch voice. */
+const LANG_TAGS: Record<string, string> = {
+  Hindi: 'hi',
+  Bengali: 'bn',
+  Punjabi: 'pa',
+  Gujarati: 'gu',
+  Odia: 'or',
+  Tamil: 'ta',
+  Telugu: 'te',
+  Kannada: 'kn',
+  Malayalam: 'ml',
+  Urdu: 'ur',
+};
+
+/** The source text beside a machine translation, one click away. */
+function Original({ chunk }: { chunk: Chunk }) {
+  if (!chunk.original) return null;
+  const language = chunk.original_lang ?? 'the original language';
+  return (
+    <details className="chunk-original">
+      <summary>Show original ({language})</summary>
+      <p lang={chunk.original_lang ? LANG_TAGS[chunk.original_lang] : undefined}>
+        {chunk.original}
+      </p>
+      <p className="field__hint">
+        Machine-translated by local AI — check important facts against the original.
+        {chunk.needs_review && ' A number, unit or formula may have changed in translation.'}
+      </p>
+    </details>
+  );
+}
+
 export function ChapterText({ chunks, readingId = null, cited = null }: ChapterTextProps) {
   const id = useId();
   const sections = chapterSections(chunks);
@@ -44,7 +76,6 @@ export function ChapterText({ chunks, readingId = null, cited = null }: ChapterT
             {section.chunks.map((chunk) => {
               const paragraph = (
                 <p
-                  key={chunk.id}
                   id={anchor(chunk)}
                   className="chunk"
                   data-reading={chunk.id === readingId}
@@ -53,11 +84,18 @@ export function ChapterText({ chunks, readingId = null, cited = null }: ChapterT
                   <ChunkBody chunk={chunk} cited={cited} />
                 </p>
               );
-              if (cited?.chunkId !== chunk.id) return paragraph;
+              if (cited?.chunkId !== chunk.id)
+                return (
+                  <Fragment key={chunk.id}>
+                    {paragraph}
+                    <Original chunk={chunk} />
+                  </Fragment>
+                );
               // A margin note beside the cited passage, like a note in a textbook margin.
               return (
                 <div className="chunk-row" key={chunk.id}>
                   {paragraph}
+                  <Original chunk={chunk} />
                   <p className="margin-note">
                     <strong>Source</strong>
                     The highlighted sentence is what the answer restates.

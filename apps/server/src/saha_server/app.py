@@ -12,6 +12,7 @@ import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime, timedelta
 from http import HTTPStatus
 from pathlib import Path
 
@@ -23,10 +24,12 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from saha_server.auth import LoginLimiter, require_teacher
 from saha_server.config import Settings, validate_production_settings
 from saha_server.db import Database
+from saha_server.ingest import delete_documents
 from saha_server.limiters import BoundedSlotLimiter, SlidingWindowLimiter
 from saha_server.observability import configure_logging, request_correlation
 from saha_server.providers.diagram import create_diagram_extractor
 from saha_server.providers.speech import AudioLimiter, SpeechProvider, create_speech_provider
+from saha_server.providers.translation import create_translator
 from saha_server.providers.tutor import TutorBusyError, create_tutor_provider
 from saha_server.quiz import QuizBank
 from saha_server.repository import Repository
@@ -45,6 +48,10 @@ def _shared_state(app: FastAPI, settings: Settings, repo: Repository, db: Databa
     app.state.tutor = create_tutor_provider(settings)
     app.state.diagrams = create_diagram_extractor(settings)
     app.state.quizzes = QuizBank.from_dir(settings.fixtures_dir / settings.quiz_dir)
+    app.state.ocr_semaphore = asyncio.Semaphore(settings.max_ocr_concurrent)
+    app.state.upload_jobs = UploadJobStore(repo=repo)
+    app.state.upload_tasks = set()
+    app.state.translator = create_translator(settings)
     # shortcut: one gate per process; the student and teacher servers each have their own, and
     # Ollama queues between them. Upgrade to a cross-process queue if both get heavy LLM traffic.
     app.state.llm_limiter = BoundedSlotLimiter(
@@ -90,6 +97,15 @@ def _shared_state(app: FastAPI, settings: Settings, repo: Repository, db: Databa
                 "code": "internal_error",
             },
         )
+
+
+async def _cancel_uploads(app: FastAPI) -> None:
+    pending = list(app.state.upload_tasks)
+    for task in pending:
+        task.cancel()
+    for task in pending:
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
 
 
 def _install_middleware(app: FastAPI, settings: Settings) -> None:
@@ -153,12 +169,18 @@ def create_student_app(
         # Classes left live by a previous run of this server have no caption runner any more.
         if ended := repo.end_orphaned_sessions():
             log.warning("Ended %d class(es) left live by a previous run", ended)
+        cutoff = datetime.now(UTC) - timedelta(days=settings.student_lesson_retention_days)
+        if expired := delete_documents(
+            repo, settings, repo.student_documents_before(cutoff.isoformat(timespec="seconds"))
+        ):
+            log.info("Deleted %d student document(s) past the retention period", expired)
         watching = asyncio.create_task(watcher.run(), name="session-watcher")
         yield
         watching.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await watching
         await hub.shutdown()
+        await _cancel_uploads(app)
 
     app = FastAPI(title="SAHA student server", lifespan=lifespan)
     _shared_state(app, settings, repo, db)
@@ -166,6 +188,9 @@ def create_student_app(
     app.state.speech_factory = make_speech
     app.state.tutor_rate_limiter = SlidingWindowLimiter(
         max_requests=settings.tutor_rate_limit_per_minute, window_seconds=60.0
+    )
+    app.state.document_rate_limiter = SlidingWindowLimiter(
+        max_requests=settings.student_upload_rate_per_hour, window_seconds=3600.0
     )
     _install_middleware(app, settings)
     app.include_router(read.router)
@@ -196,12 +221,7 @@ def create_teacher_app(
         )
         db.initialize()
         yield
-        pending = list(app.state.upload_tasks)
-        for task in pending:
-            task.cancel()
-        for task in pending:
-            with contextlib.suppress(asyncio.CancelledError):
-                await task
+        await _cancel_uploads(app)
 
     app = FastAPI(title="SAHA teacher server", lifespan=lifespan)
     _shared_state(app, settings, repo, db)
@@ -209,10 +229,7 @@ def create_teacher_app(
     app.state.audio_limiter = AudioLimiter(
         settings.whisper_max_concurrent, settings.whisper_max_queue
     )
-    app.state.ocr_semaphore = asyncio.Semaphore(settings.max_ocr_concurrent)
     app.state.limiter = LoginLimiter()
-    app.state.upload_jobs = UploadJobStore(repo=repo)
-    app.state.upload_tasks = set()
     _install_middleware(app, settings)
     app.include_router(teacher.public)
     app.include_router(teacher.router)

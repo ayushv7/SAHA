@@ -138,6 +138,10 @@ export const api = {
     request<ChapterInsights>(`/api/teacher/insights/${chapterId}`, opt(signal)),
   uploadJob: (jobId: string, signal?: AbortSignal) =>
     request<UploadJobStatus>(`/api/teacher/chapters/jobs/${jobId}`, opt(signal)),
+  studentDocuments: (signal?: AbortSignal) =>
+    request<{ count: number }>('/api/teacher/student-documents', opt(signal)),
+  deleteStudentDocuments: () =>
+    request<{ deleted: number }>('/api/teacher/student-documents', { method: 'DELETE' }),
   deleteChapter: (chapterId: number) =>
     request<{ deleted: number }>(`/api/teacher/chapters/${chapterId}`, { method: 'DELETE' }),
   generateQuiz: (chapterId: number) =>

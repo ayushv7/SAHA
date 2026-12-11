@@ -1151,3 +1151,11 @@ mark.spoken {
   stroke-width: 2;
   stroke-dasharray: none;
 }
+
+/* Open and Delete side by side in "My documents". */
+.doc-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+}
