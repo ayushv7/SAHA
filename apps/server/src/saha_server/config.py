@@ -21,6 +21,8 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=_DEFAULT_ENV_FILES, extra="ignore")
 
     app_env: Literal["development", "test", "production"] = "development"
+    # Production refuses simulated providers unless this is set; the Demo badge still shows.
+    allow_demo_providers: bool = False
     cors_origins: str = ""
 
     host: str = "0.0.0.0"  # noqa: S104 - the school server must be reachable on the LAN
@@ -60,7 +62,9 @@ class Settings(BaseSettings):
     whisper_max_queue: int = Field(default=2, ge=0, le=16)
     whisper_max_chunk_seconds: float = Field(default=30.0, gt=0.0, le=120.0)
     max_audio_chunk_bytes: int = Field(default=5 * 1024 * 1024, ge=1024, le=20 * 1024 * 1024)
-    allow_audio_retention: bool = True
+    # Raw classroom audio is not kept unless the school opts in; kept clips expire.
+    allow_audio_retention: bool = False
+    audio_retention_days: int = Field(default=7, ge=1, le=365)
 
     tutor: Literal["cached", "ollama"] = "cached"
     tutor_dir: str = "tutor"
@@ -99,7 +103,9 @@ class Settings(BaseSettings):
     diagram_dir: str = "diagrams"
     diagram_confidence_threshold: float = Field(default=0.80, ge=0.0, le=1.0)
     gemini_api_key: str | None = None
-    gemini_model: str = "gemini-2.5-flash"
+    # Checked 2026-12-12 on Google's deprecations page: gemini-2.5-flash shut down 2026-12-01 and
+    # now routes to gemini-3.5-flash-lite. Image input for it was not confirmed there.
+    gemini_model: str = "gemini-3.5-flash-lite"
 
     # Universal Lesson Representation (ULR) and local Tesseract OCR settings.
     ocr_enabled: bool = True
@@ -187,16 +193,37 @@ class Settings(BaseSettings):
         return origins
 
 
+# Gemini ids Google lists as shut down (deprecations page, checked 2026-12-12).
+DEPRECATED_GEMINI_MODELS = frozenset(
+    {
+        "gemini-2.5-flash",
+        "gemini-2.5-flash-preview-05-20",
+        "gemini-2.5-flash-preview-09-2025",
+        "gemini-2.5-flash-lite-preview-09-2025",
+    }
+)
+
+
+def gemini_model_warning(settings: Settings) -> str | None:
+    if settings.diagram == "gemini" and settings.gemini_model in DEPRECATED_GEMINI_MODELS:
+        return (
+            f"GEMINI_MODEL={settings.gemini_model} is shut down by Google; requests may be"
+            " rerouted or fail. Choose a current model."
+        )
+    return None
+
+
 def validate_production_settings(settings: Settings) -> None:
     """Refuse startup in APP_ENV=production if simulated or unsafe settings are active."""
     if settings.app_env != "production":
         return
     issues: list[str] = []
-    if settings.speech == "scripted":
+    demo_ok = settings.allow_demo_providers
+    if settings.speech == "scripted" and not demo_ok:
         issues.append("SPEECH cannot be 'scripted' in production; configure SPEECH=whisper.")
-    if settings.tutor == "cached":
+    if settings.tutor == "cached" and not demo_ok:
         issues.append("TUTOR cannot be 'cached' in production; configure TUTOR=ollama.")
-    if settings.diagram == "preverified":
+    if settings.diagram == "preverified" and not demo_ok:
         issues.append(
             "DIAGRAM cannot be 'preverified' in production;"
             " configure DIAGRAM=ocr or DIAGRAM=gemini."

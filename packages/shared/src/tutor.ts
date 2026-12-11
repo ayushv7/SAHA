@@ -3,7 +3,7 @@ import type { ChunkSource, ProviderStatus } from './api';
 export type AnswerMode = 'standard' | 'simpler' | 'example' | 'steps';
 
 /** Where an answer came from; shown as a badge on every answer. */
-export type AnswerOrigin = 'cached' | 'local-model' | 'cloud';
+export type AnswerOrigin = 'cached' | 'local-model' | 'cloud' | 'demo';
 
 /** Allowlisted deterministic tutoring tool actions validated on the server. */
 export type TutorToolName =

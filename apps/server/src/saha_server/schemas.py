@@ -16,7 +16,7 @@ ChapterFileKind = Literal["pdf", "notes", "shared"]
 ChunkSource = Literal["pdf", "notes", "transcript"]
 SessionStatus = Literal["live", "ended"]
 AnswerMode = Literal["standard", "simpler", "example", "steps"]
-AnswerOrigin = Literal["cached", "local-model", "cloud"]
+AnswerOrigin = Literal["cached", "local-model", "cloud", "demo"]
 TutorToolName = Literal[
     "search_lesson",
     "open_lesson_section",

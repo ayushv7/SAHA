@@ -22,7 +22,8 @@ from fastapi.responses import FileResponse, JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from saha_server.auth import LoginLimiter, require_teacher
-from saha_server.config import Settings, validate_production_settings
+from saha_server.backup import prune_old_audio
+from saha_server.config import Settings, gemini_model_warning, validate_production_settings
 from saha_server.db import Database
 from saha_server.ingest import delete_documents
 from saha_server.limiters import BoundedSlotLimiter, SlidingWindowLimiter
@@ -105,6 +106,27 @@ def _shared_state(app: FastAPI, settings: Settings, repo: Repository, db: Databa
                 "detail": "Something went wrong on the school server.",
                 "code": "internal_error",
             },
+        )
+
+
+def _startup_cleanup(repo: Repository, settings: Settings) -> None:
+    if warning := gemini_model_warning(settings):
+        log.warning(warning)
+    if failed := repo.fail_interrupted_upload_jobs():
+        log.warning("Marked %d upload job(s) interrupted by a restart as failed", failed)
+    if removed := prune_old_audio(
+        settings.audio_dir, older_than_days=settings.audio_retention_days
+    ):
+        log.info("Deleted %d retained audio file(s) past the retention period", removed)
+
+
+async def _daily_cleanup(repo: Repository, settings: Settings) -> None:
+    while True:
+        await asyncio.sleep(24 * 3600)
+        prune_old_audio(settings.audio_dir, older_than_days=settings.audio_retention_days)
+        cutoff = datetime.now(UTC) - timedelta(days=settings.student_lesson_retention_days)
+        delete_documents(
+            repo, settings, repo.student_documents_before(cutoff.isoformat(timespec="seconds"))
         )
 
 
@@ -237,7 +259,12 @@ def create_teacher_app(
             settings.database_path.resolve(),
         )
         db.initialize()
+        _startup_cleanup(repo, settings)
+        daily = asyncio.create_task(_daily_cleanup(repo, settings), name="daily-cleanup")
         yield
+        daily.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await daily
         await _cancel_uploads(app)
 
     app = FastAPI(title="SAHA teacher server", lifespan=lifespan)

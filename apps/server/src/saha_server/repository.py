@@ -826,6 +826,20 @@ class Repository:
                 ),
             )
 
+    def fail_interrupted_upload_jobs(self) -> int:
+        """Jobs left queued or processing by a stopped server can never finish.
+        shortcut: both servers share the table, so a restart of one also marks the other's running
+        jobs; their next progress update corrects the row. Tag jobs by server if that matters."""
+        with self.db.connect() as conn:
+            cursor = conn.execute(
+                "UPDATE upload_jobs SET status = 'error', stage = 'error',"
+                " error = 'Server restarted before this finished. Upload the file again.',"
+                " message = 'Processing stopped.', updated_at = ?"
+                " WHERE status IN ('queued', 'processing')",
+                (now_iso(),),
+            )
+            return cursor.rowcount
+
     def get_upload_job(self, job_id: str) -> UploadJobStatus | None:
         with self.db.connect() as conn:
             row = conn.execute(

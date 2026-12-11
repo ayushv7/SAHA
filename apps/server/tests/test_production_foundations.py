@@ -262,3 +262,39 @@ def test_errors_carry_code_and_logs_hold_no_learner_content(
     access = [json.loads(line) for line in text.splitlines() if " -> " in line]
     assert access
     assert all(entry["request_id"] != "-" for entry in access)
+
+
+def test_production_allows_demo_providers_only_when_explicit(tmp_path: Path) -> None:
+    demo = Settings(
+        app_env="production",
+        allow_demo_providers=True,
+        data_dir=tmp_path / "data",
+        _env_file=None,
+    )
+    with TestClient(create_student_app(demo)) as client:
+        # Still labelled: every provider reports simulated, so the Demo badge shows.
+        assert all(p["simulated"] for p in client.get("/api/health").json()["providers"])
+
+
+def test_audio_is_not_kept_by_default_and_restart_fails_interrupted_jobs(tmp_path: Path) -> None:
+    settings = make_settings(tmp_path)
+    assert settings.allow_audio_retention is False
+    Database(settings.database_path).initialize()
+    repo = Repository(Database(settings.database_path))
+    jobs = UploadJobStore(repo=repo)
+    running = jobs.create(total_pages=3)
+    jobs.update(running.job_id, status="processing", stage="ocr")
+    with TestClient(create_teacher_app(settings)):
+        stored = repo.get_upload_job(running.job_id)
+        assert stored is not None
+        assert stored.status == "error"
+        assert stored.error is not None
+        assert "restarted" in stored.error
+
+
+def test_deprecated_gemini_model_is_warned_about() -> None:
+    from saha_server.config import gemini_model_warning
+
+    old = Settings(diagram="gemini", gemini_model="gemini-2.5-flash", _env_file=None)
+    assert gemini_model_warning(old) is not None
+    assert gemini_model_warning(Settings(diagram="gemini", _env_file=None)) is None
