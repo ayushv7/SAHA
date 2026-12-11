@@ -258,8 +258,34 @@ def _repair_v6_schema(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE files_v7 RENAME TO files")
 
 
+_V8_PERSISTENCE = """
+CREATE TABLE IF NOT EXISTS upload_jobs (
+    job_id TEXT PRIMARY KEY,
+    status TEXT NOT NULL,
+    stage TEXT NOT NULL,
+    current_page INTEGER NOT NULL DEFAULT 0,
+    total_pages INTEGER NOT NULL DEFAULT 0,
+    ocr_pages INTEGER NOT NULL DEFAULT 0,
+    message TEXT NOT NULL DEFAULT '',
+    chapter_id INTEGER REFERENCES chapters(id) ON DELETE SET NULL,
+    error TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS chapter_quizzes (
+    chapter_id INTEGER PRIMARY KEY REFERENCES chapters(id) ON DELETE CASCADE,
+    questions_json TEXT NOT NULL,
+    origin TEXT NOT NULL,
+    model_name TEXT,
+    verified INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+"""
+
 Migration = str | Callable[[sqlite3.Connection], None]
-ALL_MIGRATIONS: list[Migration] = [*MIGRATIONS, _repair_v6_schema]
+ALL_MIGRATIONS: list[Migration] = [*MIGRATIONS, _repair_v6_schema, _V8_PERSISTENCE]
+CURRENT_SCHEMA_VERSION = len(ALL_MIGRATIONS)
 
 
 def _statements(script: str) -> list[str]:
@@ -291,6 +317,8 @@ class Database:
         conn = sqlite3.connect(self.path, timeout=BUSY_TIMEOUT_S, isolation_level=None)
         try:
             conn.execute("PRAGMA journal_mode = WAL")
+            conn.execute("PRAGMA synchronous = NORMAL")
+            conn.execute("PRAGMA foreign_keys = ON")
             conn.execute("BEGIN IMMEDIATE")
             (version,) = conn.execute("PRAGMA user_version").fetchone()
             for number, migration in enumerate(ALL_MIGRATIONS[version:], start=version + 1):
@@ -307,6 +335,19 @@ class Database:
             raise
         finally:
             conn.close()
+
+    def health_check(self) -> tuple[bool, int, str]:
+        """Run a lightweight integrity and schema probe without leaking DB paths."""
+        if not self.path.is_file():
+            return (False, 0, "Database file has not been initialized.")
+        try:
+            with self.connect() as conn:
+                (version,) = conn.execute("PRAGMA user_version").fetchone()
+                (integrity,) = conn.execute("PRAGMA quick_check(1)").fetchone()
+            ok = str(integrity).lower() == "ok" and int(version) >= CURRENT_SCHEMA_VERSION
+            return (ok, int(version), str(integrity))
+        except sqlite3.Error:
+            return (False, 0, "Database check failed.")
 
     @contextmanager
     def connect(self) -> Iterator[sqlite3.Connection]:

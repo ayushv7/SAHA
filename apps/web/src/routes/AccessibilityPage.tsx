@@ -1,10 +1,30 @@
-import { useId } from 'react';
+import { useId, useState } from 'react';
 import { Link } from 'react-router';
+import { database } from '../lib/offline/db';
 import { PageHeader } from '../components/PageHeader';
 
 /** Accessibility statement, privacy commitments, and honest operating boundaries. */
 export function AccessibilityPage() {
   const id = useId();
+  const [cleared, setCleared] = useState(false);
+
+  const clearDeviceData = async () => {
+    try {
+      const db = await database();
+      await Promise.all([db.clear('chapters'), db.clear('attempts'), db.clear('queue')]);
+    } catch {
+      // Ignore environments without IndexedDB.
+    }
+    if (typeof window !== 'undefined' && 'localStorage' in window) {
+      const keys: string[] = [];
+      for (let i = 0; i < window.localStorage.length; i += 1) {
+        const key = window.localStorage.key(i);
+        if (key?.startsWith('saha.')) keys.push(key);
+      }
+      for (const k of keys) window.localStorage.removeItem(k);
+    }
+    setCleared(true);
+  };
   return (
     <div className="stack">
       <PageHeader title="Accessibility and privacy" eyebrow="SAHA commitments">
@@ -89,6 +109,22 @@ export function AccessibilityPage() {
             never sent externally without configuration.
           </li>
         </ul>
+        <p>
+          <button
+            type="button"
+            className="button button--secondary"
+            onClick={() => {
+              void clearDeviceData();
+            }}
+          >
+            Clear saved chapters and preferences on this device
+          </button>
+        </p>
+        {cleared && (
+          <p className="field__hint" role="status">
+            Saved offline chapters, queued answers, and preferences were cleared from this browser.
+          </p>
+        )}
         <p>
           <Link className="button button--secondary" to="/about">
             How SAHA works

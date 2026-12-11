@@ -76,6 +76,7 @@ function mapServerResponse(res: TutorAskResponse): TutorResult {
     sentences,
     availableModes: res.available_modes,
     retrieval,
+    ...(res.suggested_actions?.length ? { suggestedActions: res.suggested_actions } : {}),
   };
 }
 
@@ -130,12 +131,16 @@ export class LocalModelTutor implements TutorProvider {
   }
 
   async *ask(question: string, options: AskOptions = {}): AsyncGenerator<TutorEvent> {
-    const { mode = 'standard', signal, typingDelayMs = 0 } = options;
+    const { mode = 'standard', signal, typingDelayMs = 0, diagramId, followUpContext } = options;
     const preHits = this.index.query(question, { limit: PASSAGES_USED });
     yield { type: 'retrieval', retrieval: initialTrace(this.index.size, preHits) };
 
-    const serverAvailable = connectivity(useNetwork.getState()).server;
+    const { server: serverAvailable } = connectivity(useNetwork.getState());
+    const inProduction = useNetwork.getState().environment === 'production';
     if (!serverAvailable) {
+      if (inProduction && !this.hasCachedAnswers) {
+        throw new ApiRequestError('Local AI model requires connection to the school server.', 503);
+      }
       const fallback = this.cachedFallback.answer(question, mode);
       yield { type: 'retrieval', retrieval: fallback.retrieval };
       yield* streamAnswer(fallback, typingDelayMs, signal);
@@ -149,6 +154,8 @@ export class LocalModelTutor implements TutorProvider {
           question,
           mode,
           passage_ids: preHits.map((h) => h.chunk.id),
+          ...(diagramId ? { diagram_id: diagramId } : {}),
+          ...(followUpContext ? { follow_up_context: followUpContext } : {}),
         },
         signal,
       );
@@ -158,12 +165,15 @@ export class LocalModelTutor implements TutorProvider {
       yield* streamAnswer(result, typingDelayMs, signal);
     } catch (error) {
       if (signal?.aborted) return;
-      if (error instanceof ApiRequestError && (error.offline || error.status >= 500)) {
-        const fallback = this.cachedFallback.answer(question, mode);
-        if (fallback.kind === 'answer' || (error.offline && this.hasCachedAnswers)) {
-          yield { type: 'retrieval', retrieval: fallback.retrieval };
-          yield* streamAnswer(fallback, typingDelayMs, signal);
-          return;
+      if (error instanceof ApiRequestError) {
+        if (inProduction && !error.offline) throw error;
+        if (error.offline || error.status >= 500) {
+          const fallback = this.cachedFallback.answer(question, mode);
+          if (fallback.kind === 'answer' || (error.offline && this.hasCachedAnswers)) {
+            yield { type: 'retrieval', retrieval: fallback.retrieval };
+            yield* streamAnswer(fallback, typingDelayMs, signal);
+            return;
+          }
         }
       }
       throw error;

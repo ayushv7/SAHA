@@ -632,3 +632,75 @@ def test_ollama_sanitizes_prompt_injection_and_passes_verified_diagram_context(
         )
         assert r_ohms.status_code == 200
         assert r_ohms.json()["origin"] == "local-model"
+
+
+def test_ollama_validates_allowlisted_tools_and_prod_refuses_cached_fallback(
+    mock_ollama: MockOllamaServer, tmp_path: Path
+) -> None:
+    def responder(payload: dict[str, Any]) -> dict[str, Any]:
+        user_content = payload["messages"][-1]["content"]
+        first_id = int(re.search(r"<passage id='(\d+)'", user_content).group(1))
+        page_m = re.search(rf"<passage id='{first_id}'[^>]*page='(\d+)'", user_content)
+        page_num = int(page_m.group(1)) if page_m else 1
+        quote_m = re.search(
+            rf"<passage id='{first_id}'[^>]*>\s*([^<\n]+)",
+            user_content,
+        )
+        quote = quote_m.group(1).strip()[:80]
+        return {
+            "sufficient_evidence": True,
+            "sentences": [
+                {
+                    "text": "Ohm's law relates potential difference to current: V = IR.",
+                    "passage_id": first_id,
+                    "quote": quote,
+                }
+            ],
+            "suggested_tools": [
+                {"tool": "shell_exec", "query": "rm -rf /"},
+                {"tool": "open_lesson_section", "chunk_id": 999999, "page": 99},
+                {"tool": "open_lesson_section", "chunk_id": first_id, "page": page_num},
+                {"tool": "simplify_explanation"},
+                {"tool": "explore_diagram", "diagram_id": "nonexistent-diag"},
+            ],
+        }
+
+    mock_ollama.state.chat_responder = responder
+    prod_settings = Settings(
+        app_env="production",
+        speech="whisper",
+        tutor="ollama",
+        ollama_base_url=mock_ollama.url,
+        diagram="ocr",
+        ocr_enabled=True,
+        data_dir=tmp_path / "prod-data",
+        _env_file=None,
+    )
+    with (
+        TestClient(create_student_app(prod_settings)) as student,
+        TestClient(create_teacher_app(prod_settings)) as teacher_raw,
+    ):
+        teacher = log_in_teacher(teacher_raw)
+        chapter = upload_chapter(teacher, notes=False)
+        res = student.post(
+            f"/api/chapters/{chapter['id']}/tutor/ask",
+            json={"question": "Explain Ohm's law"},
+        )
+        assert res.status_code == 200
+        body = res.json()
+        tools = [a["tool"] for a in body["suggested_actions"]]
+        assert "shell_exec" not in tools
+        assert "explore_diagram" not in tools
+        assert "open_lesson_section" in tools
+        assert "simplify_explanation" in tools
+        open_act = next(a for a in body["suggested_actions"] if a["tool"] == "open_lesson_section")
+        assert open_act["page"] != 99
+        assert open_act["chunk_id"] != 999999
+
+        # In production, if Ollama goes down, DO NOT silently serve cached fixture answers!
+        mock_ollama.state.tags_status = 503
+        down = student.post(
+            f"/api/chapters/{chapter['id']}/tutor/ask",
+            json={"question": "Explain Ohm's law"},
+        )
+        assert down.status_code == 503

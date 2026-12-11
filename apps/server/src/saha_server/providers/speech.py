@@ -14,7 +14,6 @@ import json
 import logging
 import threading
 from collections.abc import AsyncIterator, Callable
-from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
@@ -23,11 +22,14 @@ import av
 import numpy as np
 
 from saha_server.config import Settings
+from saha_server.limiters import BoundedSlotLimiter
 
 log = logging.getLogger(__name__)
 
 PARTIAL_EVERY_WORDS = 3
 SAMPLE_RATE_HZ = 16_000
+_MAX_NO_SPEECH_PROB = 0.85
+_BLOCKED_AUDIO_PREFIXES = (b"<!doctype", b"<html", b"<?xml", b"\x7fELF", b"MZ")
 
 
 class InvalidAudioError(ValueError):
@@ -102,6 +104,9 @@ def decode_audio_to_pcm16k(audio_bytes: bytes, *, max_seconds: float) -> np.ndar
     """Decodes an audio container (WAV, WebM/Opus, OGG, MP4) in memory to 16 kHz mono float32."""
     if not audio_bytes:
         raise InvalidAudioError("The audio chunk is empty.")
+    head = audio_bytes[:32].lstrip().lower()
+    if any(head.startswith(p.lower()) for p in _BLOCKED_AUDIO_PREFIXES):
+        raise InvalidAudioError("Uploaded file is not a valid audio container.")
     max_samples = int(max_seconds * SAMPLE_RATE_HZ)
     resampler = av.AudioResampler(format="flt", layout="mono", rate=SAMPLE_RATE_HZ)
     chunks: list[np.ndarray] = []
@@ -139,26 +144,17 @@ def decode_audio_to_pcm16k(audio_bytes: bytes, *, max_seconds: float) -> np.ndar
     return np.clip(pcm, -1.0, 1.0)
 
 
-class AudioLimiter:
+class AudioLimiter(BoundedSlotLimiter):
     """Bounds concurrent Whisper transcriptions and waiting queue depth to protect CPU/RAM."""
 
     def __init__(self, max_concurrent: int = 1, max_queue: int = 2) -> None:
-        self._semaphore = asyncio.Semaphore(max_concurrent)
-        self._capacity = max_concurrent + max_queue
-        self._active = 0
-
-    @asynccontextmanager
-    async def slot(self) -> AsyncIterator[None]:
-        if self._active >= self._capacity:
-            raise AudioBusyError(
+        super().__init__(
+            max_concurrent,
+            max_queue,
+            lambda: AudioBusyError(
                 "Speech recognition is busy. The next audio chunk will retry shortly."
-            )
-        self._active += 1
-        try:
-            async with self._semaphore:
-                yield
-        finally:
-            self._active -= 1
+            ),
+        )
 
 
 class WhisperSpeechProvider:
@@ -274,6 +270,9 @@ class WhisperSpeechProvider:
                 )
                 results: list[TranscribedSegment] = []
                 for seg in segments:
+                    no_speech = getattr(seg, "no_speech_prob", 0.0)
+                    if isinstance(no_speech, (int, float)) and no_speech >= _MAX_NO_SPEECH_PROB:
+                        continue
                     text = " ".join(str(seg.text).split()).strip()
                     if not text:
                         continue

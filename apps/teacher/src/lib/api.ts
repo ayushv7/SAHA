@@ -6,9 +6,12 @@ import type {
   ChapterInsights,
   ChapterSummary,
   Overview,
+  QuizQuestion,
+  ReadinessResponse,
   ReviewItem,
   SessionStatus,
   SessionSummary,
+  TeacherChapterQuiz,
   TeacherHealth,
   TranscriptLine,
   UploadJobStatus,
@@ -75,6 +78,7 @@ const opt = (signal?: AbortSignal): RequestInit => (signal ? { signal } : {});
 
 export const api = {
   health: (signal?: AbortSignal) => request<TeacherHealth>('/api/teacher/health', opt(signal)),
+  ready: (signal?: AbortSignal) => request<ReadinessResponse>('/api/teacher/ready', opt(signal)),
   auth: (signal?: AbortSignal) => request<AuthStatus>('/api/teacher/auth', opt(signal)),
   setUp: (pin: string) => request<AuthStatus>('/api/teacher/auth/setup', json('POST', { pin })),
   logIn: (pin: string) => request<AuthStatus>('/api/teacher/auth/login', json('POST', { pin })),
@@ -134,6 +138,17 @@ export const api = {
     request<ChapterInsights>(`/api/teacher/insights/${chapterId}`, opt(signal)),
   uploadJob: (jobId: string, signal?: AbortSignal) =>
     request<UploadJobStatus>(`/api/teacher/chapters/jobs/${jobId}`, opt(signal)),
+  deleteChapter: (chapterId: number) =>
+    request<{ deleted: number }>(`/api/teacher/chapters/${chapterId}`, { method: 'DELETE' }),
+  generateQuiz: (chapterId: number) =>
+    request<TeacherChapterQuiz>(`/api/teacher/chapters/${chapterId}/quiz/generate`, {
+      method: 'POST',
+    }),
+  verifyQuiz: (chapterId: number, questions: QuizQuestion[]) =>
+    request<TeacherChapterQuiz>(
+      `/api/teacher/chapters/${chapterId}/quiz`,
+      json('PUT', { questions, verified: true }),
+    ),
 };
 
 function waitMs(ms: number): Promise<void> {

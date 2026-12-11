@@ -2,10 +2,20 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Query, Request, WebSocket, WebSocketDisconnect, status
+from fastapi import (
+    APIRouter,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    WebSocket,
+    WebSocketDisconnect,
+    status,
+)
 
 from saha_server.lan import lan_address
-from saha_server.providers.tutor import TutorUnavailableError
+from saha_server.observability import probe_readiness
+from saha_server.providers.tutor import TutorBusyError, TutorUnavailableError
 from saha_server.routes.deps import (
     chapter_questions_for,
     checked_diagrams,
@@ -18,6 +28,7 @@ from saha_server.schemas import (
     HealthResponse,
     ProviderStatus,
     QuizAttempt,
+    ReadinessResponse,
     RejectedAttempt,
     SyncResult,
     TutorAskRequest,
@@ -34,6 +45,7 @@ def health(request: Request) -> HealthResponse:
     settings = settings_of(request)
     return HealthResponse(
         lan_host=settings.lan_host or lan_address(),
+        environment=settings.app_env,
         providers=[
             ProviderStatus(kind="speech", name=speech.name, simulated=speech.simulated),
             tutor_of(request).status,
@@ -42,9 +54,32 @@ def health(request: Request) -> HealthResponse:
     )
 
 
+@router.get("/api/ready")
+def ready(request: Request, response: Response) -> ReadinessResponse:
+    settings = settings_of(request)
+    report = probe_readiness(
+        db=request.app.state.db,
+        settings=settings,
+        speech=request.app.state.speech_factory(),
+        tutor=tutor_of(request),
+        diagrams=diagrams_of(request),
+    )
+    if report.status == "unavailable":
+        response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+    return report
+
+
 @router.post("/api/chapters/{chapter_id}/tutor/ask")
 async def ask_tutor(request: Request, chapter_id: int, body: TutorAskRequest) -> TutorAskResponse:
     """Answers a chapter question using retrieved database passages and the configured tutor."""
+    client = request.client.host if request.client else "unknown"
+    allowed, retry_after = request.app.state.tutor_rate_limiter.check(client)
+    if not allowed:
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            f"Too many tutor questions. Try again in {retry_after} seconds.",
+            headers={"Retry-After": str(retry_after)},
+        )
     exists, pdf_sha256, chunks = repo_of(request).chapter_chunks(chapter_id)
     if not exists:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Chapter not found.")
@@ -57,16 +92,23 @@ async def ask_tutor(request: Request, chapter_id: int, body: TutorAskRequest) ->
         else None
     )
     try:
-        return await tutor_of(request).ask(
-            chapter_id,
-            body.question,
-            chunks,
-            mode=body.mode,
-            pdf_sha256=pdf_sha256,
-            passage_ids=body.passage_ids,
-            diagram=diagram,
-            follow_up_context=body.follow_up_context,
-        )
+        async with request.app.state.tutor_limiter.slot():
+            return await tutor_of(request).ask(
+                chapter_id,
+                body.question,
+                chunks,
+                mode=body.mode,
+                pdf_sha256=pdf_sha256,
+                passage_ids=body.passage_ids,
+                diagram=diagram,
+                follow_up_context=body.follow_up_context,
+            )
+    except TutorBusyError as error:
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            str(error),
+            headers={"Retry-After": "2"},
+        ) from error
     except TutorUnavailableError as error:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(error)) from error
 

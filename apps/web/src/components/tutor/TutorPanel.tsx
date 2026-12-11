@@ -41,6 +41,8 @@ interface TutorOptions {
   defaultMode: AnswerMode;
   /** Offer "Ask by voice" (ALO: Non-visual pathway, online only). */
   voice: boolean;
+  /** Active diagram ID for context-aware explanations. */
+  diagramId?: string;
 }
 
 function Tutor({
@@ -48,6 +50,7 @@ function Tutor({
   pack,
   defaultMode,
   voice,
+  diagramId,
 }: { chapter: ChapterDetail; pack: TutorPack } & TutorOptions) {
   const id = useId();
   const announce = useAnnouncer((s) => s.announce);
@@ -83,9 +86,19 @@ function Tutor({
       input.current?.focus();
       return;
     }
+    const prev = session.exchanges.find((e) => e.result?.kind === 'answer');
+    const followUpContext =
+      prev && prev.result?.kind === 'answer'
+        ? `Previous question: ${prev.question} | Answer: ${prev.result.sentences
+            .map((s) => s.text)
+            .join(' ')}`.slice(0, 400)
+        : undefined;
     setError(null);
     setQuestion('');
-    session.ask(trimmed, defaultMode);
+    session.ask(trimmed, defaultMode, {
+      ...(diagramId ? { diagramId } : {}),
+      ...(followUpContext ? { followUpContext } : {}),
+    });
   };
 
   const onSubmit = (event: SubmitEvent<HTMLFormElement>) => {
@@ -169,6 +182,7 @@ function Tutor({
           {session.exchanges.map((e) => (
             <ExchangeView
               key={e.id}
+              chapterId={chapter.id}
               exchange={e}
               origin={tutor.origin}
               onStop={() => {
@@ -191,6 +205,7 @@ export function TutorPanel({
   pack,
   defaultMode = 'standard',
   voice = false,
+  diagramId,
 }: { chapter: ChapterDetail; pack: TutorPack } & Partial<TutorOptions>) {
   const id = useId();
   const { server } = useConnectivity();
@@ -215,7 +230,13 @@ export function TutorPanel({
           this device. Local model generation needs the school server.
         </p>
       )}
-      <Tutor chapter={chapter} pack={pack} defaultMode={defaultMode} voice={voice} />
+      <Tutor
+        chapter={chapter}
+        pack={pack}
+        defaultMode={defaultMode}
+        voice={voice}
+        {...(diagramId ? { diagramId } : {})}
+      />
     </section>
   );
 }

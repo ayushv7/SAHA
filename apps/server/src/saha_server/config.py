@@ -20,6 +20,9 @@ _DEFAULT_ENV_FILES: tuple[Path, ...] | str = (
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=_DEFAULT_ENV_FILES, extra="ignore")
 
+    app_env: Literal["development", "test", "production"] = "development"
+    cors_origins: str = ""
+
     host: str = "0.0.0.0"  # noqa: S104 - the school server must be reachable on the LAN
     # Student server (open on the LAN) and teacher server (SPEC "Servers").
     port: int = 8000
@@ -69,6 +72,9 @@ class Settings(BaseSettings):
     ollama_context_length: int = Field(default=4096, ge=512, le=131072)
     ollama_timeout_seconds: float = Field(default=30.0, gt=0.0, le=300.0)
     ollama_keep_alive: str = "5m"
+    tutor_max_concurrent: int = Field(default=1, ge=1, le=8)
+    tutor_max_queue: int = Field(default=6, ge=0, le=32)
+    tutor_rate_limit_per_minute: int = Field(default=30, ge=1, le=300)
 
     diagram: Literal["preverified", "ocr", "gemini"] = "preverified"
     diagram_dir: str = "diagrams"
@@ -83,6 +89,7 @@ class Settings(BaseSettings):
     ocr_min_chars: int = Field(default=40, ge=10, le=500)
     ocr_uncertain_confidence: float = Field(default=0.65, ge=0.0, le=1.0)
     ocr_timeout_seconds: float = Field(default=30.0, gt=1.0, le=120.0)
+    max_ocr_concurrent: int = Field(default=2, ge=1, le=8)
 
     max_upload_bytes: int = 20 * 1024 * 1024
 
@@ -147,3 +154,42 @@ class Settings(BaseSettings):
     @property
     def audio_dir(self) -> Path:
         return self.data_dir / "audio"
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        origins: list[str] = []
+        for raw in self.cors_origins.split(","):
+            cleaned = raw.strip().rstrip("/")
+            if not cleaned:
+                continue
+            parsed = urlsplit(cleaned)
+            if parsed.scheme in {"http", "https"} and parsed.netloc:
+                origins.append(cleaned)
+        return origins
+
+
+def validate_production_settings(settings: Settings) -> None:
+    """Refuse startup in APP_ENV=production if simulated or unsafe settings are active."""
+    if settings.app_env != "production":
+        return
+    issues: list[str] = []
+    if settings.speech == "scripted":
+        issues.append("SPEECH cannot be 'scripted' in production; configure SPEECH=whisper.")
+    if settings.tutor == "cached":
+        issues.append("TUTOR cannot be 'cached' in production; configure TUTOR=ollama.")
+    if settings.diagram == "preverified":
+        issues.append(
+            "DIAGRAM cannot be 'preverified' in production;"
+            " configure DIAGRAM=ocr or DIAGRAM=gemini."
+        )
+    if not settings.ocr_enabled:
+        issues.append("OCR_ENABLED must be true in production to handle scanned documents.")
+    if settings.whisper_model_path is not None and not settings.whisper_model_path.exists():
+        issues.append(f"WHISPER_MODEL_PATH does not exist: {settings.whisper_model_path}")
+    if "*" in settings.cors_origins:
+        issues.append("CORS_ORIGINS cannot contain wildcard '*' in production.")
+    if issues:
+        detail = "\n - ".join(issues)
+        raise RuntimeError(
+            f"Refusing to start SAHA in unsafe production configuration:\n - {detail}"
+        )

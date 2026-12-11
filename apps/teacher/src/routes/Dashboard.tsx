@@ -5,12 +5,13 @@ import { ArrowRight, Radio } from 'lucide-react';
 import { CountUp } from '@saha/ui/CountUp';
 import { formatDateTime } from '@saha/ui/format';
 import { useMagnetic, usePointerEffects, useTilt } from '@saha/ui/pointer';
-import type { Overview } from '@saha/shared';
+import type { Overview, QuizQuestion } from '@saha/shared';
 import { api, errorMessage } from '../lib/api';
 import { useAsync } from '../lib/useAsync';
 import { useMotionLevel } from '../lib/useMotionLevel';
 import { PageHeader } from '../components/PageHeader';
 import { Empty, ErrorState, Loading } from '../components/Status';
+import { useToasts } from '@saha/ui/toast';
 
 function StartClass({ overview }: { overview: Overview }) {
   const id = useId();
@@ -59,6 +60,59 @@ export function Dashboard() {
   const tilt = useTilt(pointer);
   const pull = useMagnetic(pointer);
   const { state, reload } = useAsync((signal) => api.overview(signal), 'overview');
+  const readiness = useAsync((signal) => api.ready(signal), 'teacher-ready');
+  const toast = useToasts((s) => s.show);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
+  const [busyChapterId, setBusyChapterId] = useState<number | null>(null);
+  const [generatedQuiz, setGeneratedQuiz] = useState<Record<number, QuizQuestion[]>>({});
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  const handleGenerateQuiz = async (chapterId: number) => {
+    setBusyChapterId(chapterId);
+    setActionError(null);
+    try {
+      const res = await api.generateQuiz(chapterId);
+      setGeneratedQuiz((prev) => ({ ...prev, [chapterId]: res.questions }));
+      toast(`Generated ${res.questions.length} draft question(s). Review and approve.`);
+    } catch (failure) {
+      setActionError(errorMessage(failure));
+    } finally {
+      setBusyChapterId(null);
+    }
+  };
+
+  const handleApproveQuiz = async (chapterId: number) => {
+    const questions = generatedQuiz[chapterId];
+    if (!questions) return;
+    setBusyChapterId(chapterId);
+    setActionError(null);
+    try {
+      await api.verifyQuiz(chapterId, questions);
+      setGeneratedQuiz((prev) =>
+        Object.fromEntries(Object.entries(prev).filter(([key]) => Number(key) !== chapterId)),
+      );
+      toast('Quiz questions verified and saved for students.');
+    } catch (failure) {
+      setActionError(errorMessage(failure));
+    } finally {
+      setBusyChapterId(null);
+    }
+  };
+
+  const handleDeleteChapter = async (chapterId: number) => {
+    setBusyChapterId(chapterId);
+    setActionError(null);
+    try {
+      await api.deleteChapter(chapterId);
+      setConfirmDeleteId(null);
+      toast('Chapter removed.');
+      reload();
+    } catch (failure) {
+      setActionError(errorMessage(failure));
+    } finally {
+      setBusyChapterId(null);
+    }
+  };
 
   return (
     <>
@@ -147,6 +201,11 @@ export function Dashboard() {
           </section>
           <section className="dash-card dash-card--recent" aria-labelledby={`${id}-recent`}>
             <h2 id={`${id}-recent`}>Recent uploads</h2>
+            {actionError && (
+              <p className="field__error" role="alert">
+                {actionError}
+              </p>
+            )}
             {state.data.recent.length === 0 ? (
               <Empty title="No chapters yet.">
                 <p>
@@ -157,16 +216,92 @@ export function Dashboard() {
               <ul className="record-list">
                 {state.data.recent.map((c) => (
                   <li key={c.id}>
-                    <span>
-                      <strong>{c.title}</strong>
-                      <span className="record-list__meta"> · {c.subject}</span>
-                    </span>
+                    <div>
+                      <span>
+                        <strong>{c.title}</strong>
+                        <span className="record-list__meta"> · {c.subject}</span>
+                      </span>
+                      <div className="button-row" style={{ marginTop: '6px' }}>
+                        <button
+                          type="button"
+                          className="chip chip--compact"
+                          disabled={busyChapterId === c.id}
+                          onClick={() => void handleGenerateQuiz(c.id)}
+                        >
+                          Generate quiz
+                        </button>
+                        {generatedQuiz[c.id] && (
+                          <button
+                            type="button"
+                            className="chip chip--compact"
+                            disabled={busyChapterId === c.id}
+                            onClick={() => void handleApproveQuiz(c.id)}
+                          >
+                            Approve {generatedQuiz[c.id]?.length ?? 0} questions
+                          </button>
+                        )}
+                        {confirmDeleteId === c.id ? (
+                          <>
+                            <button
+                              type="button"
+                              className="chip chip--compact"
+                              disabled={busyChapterId === c.id}
+                              onClick={() => void handleDeleteChapter(c.id)}
+                            >
+                              Confirm remove
+                            </button>
+                            <button
+                              type="button"
+                              className="chip chip--compact"
+                              onClick={() => {
+                                setConfirmDeleteId(null);
+                              }}
+                            >
+                              Cancel
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            className="chip chip--compact"
+                            disabled={busyChapterId === c.id}
+                            onClick={() => {
+                              setConfirmDeleteId(c.id);
+                            }}
+                          >
+                            Remove
+                          </button>
+                        )}
+                      </div>
+                    </div>
                     <span className="record-list__meta">{formatDateTime(c.created_at)}</span>
                   </li>
                 ))}
               </ul>
             )}
           </section>
+          {readiness.state.status === 'success' && (
+            <section className="dash-card dash-card--stats" aria-labelledby={`${id}-system`}>
+              <h2 id={`${id}-system`}>System status ({readiness.state.data.environment})</h2>
+              <p className="field__hint">
+                Database schema v{readiness.state.data.database.schema_version} (
+                {readiness.state.data.database.integrity}) · Overall: {readiness.state.data.status}
+              </p>
+              <ul className="record-list">
+                {readiness.state.data.providers.map((p) => (
+                  <li key={p.kind}>
+                    <span>
+                      <strong>{p.name}</strong> ({p.kind})
+                    </span>
+                    <span className="record-list__meta">
+                      {p.state}
+                      {p.detail ? ` · ${p.detail}` : ''}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
         </div>
       )}
     </>

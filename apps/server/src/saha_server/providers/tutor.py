@@ -32,6 +32,8 @@ from saha_server.schemas import (
     ProviderStatus,
     TutorAnswerSentence,
     TutorAskResponse,
+    TutorToolAction,
+    TutorToolName,
 )
 from saha_server.tutor_retrieval import (
     ANSWER_GROUNDING_THRESHOLD,
@@ -50,6 +52,15 @@ log = logging.getLogger(__name__)
 
 _CODE_FENCE = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE)
 
+_ALLOWED_TOOLS: tuple[TutorToolName, ...] = (
+    "search_lesson",
+    "open_lesson_section",
+    "explore_diagram",
+    "simplify_explanation",
+    "read_aloud",
+    "generate_quiz",
+)
+
 _OLLAMA_RESPONSE_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
@@ -66,6 +77,20 @@ _OLLAMA_RESPONSE_SCHEMA: dict[str, Any] = {
                 },
                 "required": ["text", "passage_id", "quote"],
                 "additionalProperties": False,
+            },
+        },
+        "suggested_tools": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "tool": {"type": "string", "enum": list(_ALLOWED_TOOLS)},
+                    "page": {"type": "integer"},
+                    "chunk_id": {"type": "integer"},
+                    "diagram_id": {"type": "string"},
+                    "query": {"type": "string"},
+                },
+                "required": ["tool"],
             },
         },
     },
@@ -111,6 +136,10 @@ class TutorUnavailableError(RuntimeError):
     """Raised when local generation is unavailable and no cached fallback can answer."""
 
 
+class TutorBusyError(TutorUnavailableError):
+    """Raised when local LLM inference concurrency is saturated."""
+
+
 class TutorProvider(Protocol):
     name: str
     simulated: bool
@@ -145,10 +174,113 @@ class _OllamaSentence(BaseModel):
     quote: str = ""
 
 
+class _OllamaSuggestedTool(BaseModel):
+    tool: str
+    page: int | None = None
+    chunk_id: int | None = None
+    diagram_id: str | None = None
+    query: str | None = None
+
+
 class _OllamaStructuredAnswer(BaseModel):
     sufficient_evidence: bool
     abstain_reason: str | None = None
     sentences: list[_OllamaSentence] = []
+    suggested_tools: list[_OllamaSuggestedTool] = []
+
+
+def validate_tool_actions(
+    proposed: Sequence[_OllamaSuggestedTool],
+    *,
+    sentences: Sequence[TutorAnswerSentence],
+    all_chunks: Sequence[Chunk],
+    diagram: Diagram | None,
+    mode: AnswerMode,
+    question: str,
+) -> list[TutorToolAction]:
+    """Validate and constrain model-proposed actions strictly to approved SAHA learning tools."""
+    chunks_by_id = {c.id: c for c in all_chunks}
+    valid_pages = {c.page for c in all_chunks if c.page is not None}
+    actions: list[TutorToolAction] = []
+    seen: set[TutorToolName] = set()
+
+    def add(action: TutorToolAction) -> None:
+        if action.tool in seen or len(actions) >= 4:
+            return
+        seen.add(action.tool)
+        actions.append(action)
+
+    for item in proposed:
+        name = item.tool.strip()
+        if name not in _ALLOWED_TOOLS:
+            continue
+        if name == "open_lesson_section":
+            chunk = chunks_by_id.get(item.chunk_id) if item.chunk_id is not None else None
+            page = chunk.page if chunk else (item.page if item.page in valid_pages else None)
+            if chunk is not None or page is not None:
+                add(
+                    TutorToolAction(
+                        tool="open_lesson_section",
+                        label=f"Open page {page}" if page else "Open passage in lesson",
+                        page=page,
+                        chunk_id=chunk.id if chunk else None,
+                    )
+                )
+        elif name == "explore_diagram" and diagram is not None:
+            if item.diagram_id is None or item.diagram_id == diagram.id:
+                add(
+                    TutorToolAction(
+                        tool="explore_diagram",
+                        label=f"Explore diagram: {diagram.title[:36]}",
+                        diagram_id=diagram.id,
+                        page=diagram.page,
+                    )
+                )
+        elif name == "simplify_explanation" and mode != "simpler":
+            add(
+                TutorToolAction(
+                    tool="simplify_explanation",
+                    label="Explain even more simply",
+                    mode="simpler",
+                )
+            )
+        elif name == "read_aloud":
+            add(TutorToolAction(tool="read_aloud", label="Read answer aloud"))
+        elif name == "generate_quiz":
+            add(TutorToolAction(tool="generate_quiz", label="Practise chapter quiz"))
+        elif name == "search_lesson":
+            clean_q = " ".join((item.query or question).split()).strip()[:100]
+            if clean_q:
+                add(
+                    TutorToolAction(tool="search_lesson", label="Search lesson text", query=clean_q)
+                )
+
+    # Provide safe deterministic navigation actions derived strictly from cited passages.
+    first_citation = next((s.citation for s in sentences if s.citation is not None), None)
+    if first_citation is not None:
+        add(
+            TutorToolAction(
+                tool="open_lesson_section",
+                label=(
+                    f"Read page {first_citation.page} in lesson"
+                    if first_citation.page
+                    else "Read source passage in lesson"
+                ),
+                page=first_citation.page,
+                chunk_id=first_citation.chunk_id,
+            )
+        )
+    if diagram is not None:
+        add(
+            TutorToolAction(
+                tool="explore_diagram",
+                label=f"Explore diagram: {diagram.title[:36]}",
+                diagram_id=diagram.id,
+                page=diagram.page,
+            )
+        )
+    add(TutorToolAction(tool="generate_quiz", label="Practise this chapter"))
+    return actions
 
 
 class CachedAnswers:
@@ -620,6 +752,14 @@ class OllamaTutor:
             )
 
         cited_ids = {s.citation.chunk_id for s in validated_sentences if s.citation is not None}
+        actions = validate_tool_actions(
+            parsed.suggested_tools,
+            sentences=validated_sentences,
+            all_chunks=chunks,
+            diagram=diagram,
+            mode=mode,
+            question=question,
+        )
         return TutorAskResponse(
             kind="answer",
             chapter_id=chapter_id,
@@ -629,6 +769,7 @@ class OllamaTutor:
             sentences=validated_sentences,
             available_modes=["standard", "simpler", "example", "steps"],
             retrieval=build_retrieval_trace(len(chunks), hits, cited_ids),
+            suggested_actions=actions,
         )
 
 
@@ -638,4 +779,6 @@ def create_tutor_provider(settings: Settings) -> TutorProvider:
         case "cached":
             return cached
         case "ollama":
-            return OllamaTutor.from_settings(settings, fallback=cached)
+            # In production, never silently fall back to pre-written simulated fixtures.
+            fallback = None if settings.app_env == "production" else cached
+            return OllamaTutor.from_settings(settings, fallback=fallback)

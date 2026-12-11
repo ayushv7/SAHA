@@ -1,8 +1,11 @@
-import type { AnswerMode, AnswerOrigin } from './tutor';
+import type { AnswerMode, AnswerOrigin, TutorToolAction } from './tutor';
 
 /** Wire types shared by the web client and the FastAPI server (snake_case mirrors the JSON). */
 
+export type AppEnvironment = 'development' | 'test' | 'production';
 export type ProviderKind = 'speech' | 'tutor' | 'diagram';
+export type DiagnosticProviderKind = 'speech' | 'tutor' | 'diagram' | 'ocr';
+export type ProviderState = 'healthy' | 'degraded' | 'unavailable' | 'simulated';
 
 export interface ProviderStatus {
   kind: ProviderKind;
@@ -11,11 +14,33 @@ export interface ProviderStatus {
   simulated: boolean;
 }
 
+export interface ProviderDiagnostic {
+  kind: DiagnosticProviderKind;
+  name: string;
+  state: ProviderState;
+  simulated: boolean;
+  detail?: string | null;
+}
+
+export interface DatabaseHealth {
+  ok: boolean;
+  schema_version: number;
+  integrity: string;
+}
+
 export interface HealthResponse {
   status: 'ok';
   /** LAN IPv4 address of the school server, used to build join links for other devices. */
   lan_host: string;
   providers: ProviderStatus[];
+  environment?: AppEnvironment;
+}
+
+export interface ReadinessResponse {
+  status: 'healthy' | 'degraded' | 'unavailable';
+  environment: AppEnvironment;
+  database: DatabaseHealth;
+  providers: ProviderDiagnostic[];
 }
 
 export interface ChapterSummary {
@@ -215,6 +240,7 @@ export interface UlrDocument {
   chapter_id?: number | null;
   subject: string;
   title: string;
+  educational_level?: string | null;
   pdf_sha256: string;
   original_filename: string;
   original_file_preserved: boolean;
@@ -318,6 +344,7 @@ export interface TutorAskResponse {
   reason: 'off-topic' | 'uncovered' | null;
   retrieval: TutorRetrievalTrace;
   fallback_reason: string | null;
+  suggested_actions?: TutorToolAction[];
 }
 
 export interface QuizQuestion {
@@ -336,6 +363,8 @@ export interface QuizQuestion {
 export interface Quiz {
   /** Empty when there is no quiz for the chapter. */
   questions: QuizQuestion[];
+  verified?: boolean | null;
+  source_label?: string | null;
 }
 
 export interface QuizAttempt {
@@ -434,6 +463,7 @@ export interface TeacherHealth {
   student_port: number;
   pin_set: boolean;
   speech?: ProviderStatus | null;
+  environment?: AppEnvironment;
 }
 
 export interface AudioChunkResponse {
@@ -487,4 +517,11 @@ export interface Overview {
   correct: number;
   live: SessionSummary | null;
   recent: ChapterSummary[];
+}
+
+export interface TeacherChapterQuiz {
+  chapter_id: number;
+  questions: QuizQuestion[];
+  origin: string;
+  verified: boolean;
 }

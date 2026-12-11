@@ -155,6 +155,7 @@ class UlrDocument(BaseModel):
     chapter_id: int | None = None
     subject: str
     title: str
+    educational_level: str | None = None
     pdf_sha256: str
     original_filename: str
     original_file_preserved: bool = True

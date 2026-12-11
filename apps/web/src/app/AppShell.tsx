@@ -5,7 +5,7 @@ import { api } from '../lib/api';
 import { useAsync } from '../lib/useAsync';
 import { applySettings, useSettings } from '../stores/settings';
 import { useAppliedTheme } from '@saha/ui/theme';
-import { useConnectivity } from '../stores/network';
+import { useConnectivity, useNetwork } from '../stores/network';
 import { useUi } from '../stores/ui';
 import { MotionProvider } from '../lib/motion/MotionProvider';
 import { useConnectivityMonitor } from '../lib/offline/useConnectivityMonitor';
@@ -91,10 +91,11 @@ function Drawer() {
 }
 
 function Tools({ health }: { health: ShellContext['health'] }) {
+  const environment = useNetwork((s) => s.environment);
   return (
     <div className="topbar__tools">
       <SyncCounter />
-      <NetworkSwitch />
+      {environment !== 'production' && <NetworkSwitch />}
       <DemoModeBadge health={health} />
     </div>
   );
@@ -105,11 +106,17 @@ export function AppShell() {
   const health = useAsync((signal) => api.health(signal), 'health');
   const { server } = useConnectivity();
   const refreshHealth = health.refresh;
+  const setEnvironment = useNetwork((s) => s.setEnvironment);
   const openDrawer = useUi((s) => s.setDrawerOpen);
   useApplySettings();
   useFocusOnNavigate();
   useConnectivityMonitor();
-  // Re-read the providers when the server comes back (the first load may have been offline).
+  // Sync server environment mode and refresh providers when the school server returns.
+  useEffect(() => {
+    if (health.state.status === 'success' && health.state.data.environment) {
+      setEnvironment(health.state.data.environment);
+    }
+  }, [health.state, setEnvironment]);
   useEffect(() => {
     if (server) refreshHealth();
   }, [server, refreshHealth]);

@@ -182,6 +182,16 @@ export function UploadPage() {
             />
             {errors.title && <p className="field__error">{errors.title}</p>}
           </div>
+          <div className="field">
+            <label htmlFor={`${id}-level`}>Class / educational level (optional)</label>
+            <input
+              id={`${id}-level`}
+              name="educational_level"
+              type="text"
+              placeholder="e.g. Class 10 Science"
+              autoComplete="off"
+            />
+          </div>
           {/* Drag-and-drop is a pointer shortcut; the labelled file input is the keyboard path. */}
           {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions */}
           <div
@@ -199,16 +209,17 @@ export function UploadPage() {
           >
             <FileUp size={32} aria-hidden="true" className="entry__icon" />
             <p>
-              <strong>{pdf ? pdf.name : 'Drop the chapter PDF here'}</strong>
+              <strong>{pdf ? pdf.name : 'Drop a chapter PDF or scanned page image here'}</strong>
             </p>
             <label htmlFor={`${id}-pdf`} className="button button--secondary">
               Choose the chapter PDF
             </label>
+            <p className="field__hint">Accepts PDF, PNG, or JPEG scanned pages.</p>
             <input
               id={`${id}-pdf`}
               name="pdf"
               type="file"
-              accept="application/pdf,.pdf"
+              accept="application/pdf,.pdf,image/png,.png,image/jpeg,.jpg,.jpeg"
               className="visually-hidden"
               aria-invalid={errors.pdf ? true : undefined}
               onChange={(e) => {

@@ -6,20 +6,26 @@ Both open the same SQLite database (WAL mode). Teacher routes exist only on the 
 import asyncio
 import contextlib
 import logging
+import re
 import sqlite3
-from collections.abc import AsyncIterator, Callable
+import time
+import uuid
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, HTTPException, Request, status
+from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 
 from saha_server.auth import LoginLimiter, require_teacher
-from saha_server.config import Settings
+from saha_server.config import Settings, validate_production_settings
 from saha_server.db import Database
+from saha_server.limiters import BoundedSlotLimiter, SlidingWindowLimiter
+from saha_server.observability import configure_logging, request_correlation
 from saha_server.providers.diagram import create_diagram_extractor
 from saha_server.providers.speech import AudioLimiter, SpeechProvider, create_speech_provider
-from saha_server.providers.tutor import create_tutor_provider
+from saha_server.providers.tutor import TutorBusyError, create_tutor_provider
 from saha_server.quiz import QuizBank
 from saha_server.repository import Repository
 from saha_server.routes import read, student, teacher
@@ -27,10 +33,12 @@ from saha_server.sessions import SessionHub, SessionWatcher
 from saha_server.upload_jobs import UploadJobStore
 
 log = logging.getLogger(__name__)
+_VALID_REQUEST_ID = re.compile(r"^[A-Za-z0-9_.\-]{8,64}$")
 
 
-def _shared_state(app: FastAPI, settings: Settings, repo: Repository) -> None:
+def _shared_state(app: FastAPI, settings: Settings, repo: Repository, db: Database) -> None:
     app.state.settings = settings
+    app.state.db = db
     app.state.repo = repo
     app.state.tutor = create_tutor_provider(settings)
     app.state.diagrams = create_diagram_extractor(settings)
@@ -51,12 +59,50 @@ def _shared_state(app: FastAPI, settings: Settings, repo: Repository) -> None:
         )
 
 
+def _install_middleware(app: FastAPI, settings: Settings) -> None:
+    if settings.cors_origin_list:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=settings.cors_origin_list,
+            allow_credentials=True,
+            allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+            allow_headers=["Content-Type", "X-CSRF-Token", "X-Request-ID"],
+            expose_headers=["X-Request-ID"],
+        )
+
+    @app.middleware("http")
+    async def _correlation_and_security(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        incoming_id = request.headers.get("X-Request-ID", "").strip()
+        req_id = incoming_id if _VALID_REQUEST_ID.fullmatch(incoming_id) else uuid.uuid4().hex[:16]
+        t0 = time.monotonic()
+        with request_correlation(req_id):
+            response = await call_next(request)
+        elapsed_ms = (time.monotonic() - t0) * 1000.0
+        response.headers["X-Request-ID"] = req_id
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        if not request.url.path.startswith("/assets/"):
+            log.info(
+                "%s %s -> %s (%.1fms)",
+                request.method,
+                request.url.path,
+                response.status_code,
+                elapsed_ms,
+            )
+        return response
+
+
 def create_student_app(
     settings: Settings | None = None,
     speech_factory: Callable[[], SpeechProvider] | None = None,
 ) -> FastAPI:
     """Student server (:8000, open on the LAN): the student app, reads, joining and quiz sync."""
     settings = settings or Settings()
+    configure_logging()
+    validate_production_settings(settings)
     db = Database(settings.database_path)
     repo = Repository(db)
     make_speech = speech_factory or (lambda: create_speech_provider(settings))
@@ -65,7 +111,11 @@ def create_student_app(
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-        log.info("Initializing student DB at %s", settings.database_path.resolve())
+        log.info(
+            "Initializing student DB (%s mode) at %s",
+            settings.app_env,
+            settings.database_path.resolve(),
+        )
         db.initialize()
         # Classes left live by a previous run of this server have no caption runner any more.
         if ended := repo.end_orphaned_sessions():
@@ -78,9 +128,18 @@ def create_student_app(
         await hub.shutdown()
 
     app = FastAPI(title="SAHA student server", lifespan=lifespan)
-    _shared_state(app, settings, repo)
+    _shared_state(app, settings, repo, db)
     app.state.hub = hub
     app.state.speech_factory = make_speech
+    app.state.tutor_limiter = BoundedSlotLimiter(
+        settings.tutor_max_concurrent,
+        settings.tutor_max_queue,
+        lambda: TutorBusyError("The local model is busy with other questions. Try again shortly."),
+    )
+    app.state.tutor_rate_limiter = SlidingWindowLimiter(
+        max_requests=settings.tutor_rate_limit_per_minute, window_seconds=60.0
+    )
+    _install_middleware(app, settings)
     app.include_router(read.router)
     app.include_router(student.router)
     if settings.web_dist is not None:
@@ -94,13 +153,19 @@ def create_teacher_app(
 ) -> FastAPI:
     """Teacher server (:8001): the teacher console and every write, behind the teacher PIN."""
     settings = settings or Settings()
+    configure_logging()
+    validate_production_settings(settings)
     db = Database(settings.database_path)
     repo = Repository(db)
     make_speech = speech_factory or (lambda: create_speech_provider(settings))
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-        log.info("Initializing teacher DB at %s", settings.database_path.resolve())
+        log.info(
+            "Initializing teacher DB (%s mode) at %s",
+            settings.app_env,
+            settings.database_path.resolve(),
+        )
         db.initialize()
         yield
         pending = list(app.state.upload_tasks)
@@ -111,14 +176,16 @@ def create_teacher_app(
                 await task
 
     app = FastAPI(title="SAHA teacher server", lifespan=lifespan)
-    _shared_state(app, settings, repo)
+    _shared_state(app, settings, repo, db)
     app.state.speech = make_speech()
     app.state.audio_limiter = AudioLimiter(
         settings.whisper_max_concurrent, settings.whisper_max_queue
     )
+    app.state.ocr_semaphore = asyncio.Semaphore(settings.max_ocr_concurrent)
     app.state.limiter = LoginLimiter()
-    app.state.upload_jobs = UploadJobStore()
+    app.state.upload_jobs = UploadJobStore(repo=repo)
     app.state.upload_tasks = set()
+    _install_middleware(app, settings)
     app.include_router(teacher.public)
     app.include_router(teacher.router)
     app.include_router(read.router, dependencies=[Depends(require_teacher)])

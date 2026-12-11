@@ -161,6 +161,7 @@ function Chapter({ bundle, onReload }: { bundle: LoadedBundle; onReload: () => v
                 pack={tutor}
                 defaultMode={supports.on('simpler-answers') ? 'simpler' : 'standard'}
                 voice={supports.on('voice-question')}
+                {...(diagrams.diagrams[0]?.id ? { diagramId: diagrams.diagrams[0].id } : {})}
               />
             ),
           },

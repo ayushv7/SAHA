@@ -50,9 +50,23 @@ _COMPONENT_KEYWORDS: tuple[tuple[re.Pattern[str], DiagramNodeKind, str], ...] = 
     (re.compile(r"\b(?:voltmeter)\b", re.I), "voltmeter", "Voltmeter"),
     (re.compile(r"\b(?:switch|key)\b", re.I), "switch", "Switch"),
     (re.compile(r"\b(?:bulb|lamp)\b", re.I), "bulb", "Bulb"),
-    (re.compile(r"\b(?:lens|convex|concave)\b", re.I), "lens", "Lens"),
-    (re.compile(r"\b(?:mirror|focus|focal)\b", re.I), "mirror", "Mirror"),
-    (re.compile(r"\b(?:axis|origin|coordinate|slope)\b", re.I), "axis", "Axis"),
+    (re.compile(r"\b(?:convex\s+lens|concave\s+lens|lens)\b", re.I), "lens", "Lens"),
+    (
+        re.compile(r"\b(?:concave\s+mirror|convex\s+mirror|mirror|focus|focal)\b", re.I),
+        "mirror",
+        "Mirror",
+    ),
+    (
+        re.compile(r"\b(?:incident\s+ray|refracted\s+ray|reflected\s+ray|light\s+ray|ray)\b", re.I),
+        "ray",
+        "Ray",
+    ),
+    (
+        re.compile(r"\b(?:x-axis|y-axis|principal\s+axis|axis|origin|coordinate|slope)\b", re.I),
+        "axis",
+        "Axis",
+    ),
+    (re.compile(r"\b(?:data\s+point|point\s+[a-z]\b|intersection)\b", re.I), "point", "Point"),
 )
 
 
@@ -244,6 +258,28 @@ def _call_gemini_vision(
         return None
 
 
+def preprocess_diagram_image(image_bytes: bytes) -> bytes:
+    """Upscale low-res crops and normalize to clean grayscale PNG for Tesseract OCR."""
+    try:
+        doc = pymupdf.open(stream=image_bytes)
+    except (RuntimeError, ValueError, pymupdf.FileDataError):
+        return image_bytes
+    try:
+        if doc.page_count < 1:
+            return image_bytes
+        page = doc[0]
+        rect = page.rect
+        scale = max(1.0, 1200.0 / max(rect.width, 1.0)) if rect.width < 900 else 1.0
+        scale = min(scale, 3.0)
+        mat = pymupdf.Matrix(scale, scale)
+        pix = page.get_pixmap(matrix=mat, colorspace=pymupdf.csGRAY, alpha=False)
+        return bytes(pix.tobytes("png"))
+    except (RuntimeError, ValueError):
+        return image_bytes
+    finally:
+        doc.close()
+
+
 def analyze_diagram_image(
     image_bytes: bytes,
     *,
@@ -255,11 +291,12 @@ def analyze_diagram_image(
 ) -> Diagram:
     """Run local Tesseract OCR (and optional Gemini Vision) on a diagram image/page crop."""
     runner = ocr_runner or _run_tesseract_tsv
+    prepared_bytes = preprocess_diagram_image(image_bytes)
     ocr_tokens: list[tuple[str, float]] = []
     ocr_lines_text: list[str] = []
     try:
         tsv = runner(
-            image_bytes, settings.ocr_language, settings.ocr_dpi, settings.ocr_timeout_seconds
+            prepared_bytes, settings.ocr_language, settings.ocr_dpi, settings.ocr_timeout_seconds
         )
         parsed_lines, mean_conf = _parse_tesseract_tsv(tsv, settings.ocr_dpi)
         for line in parsed_lines:
@@ -339,8 +376,8 @@ def analyze_diagram_image(
             )
         domain: DiagramDomain = (
             "optics"
-            if any(n.kind in {"lens", "mirror"} for n in nodes)
-            else ("graph" if any(n.kind == "axis" for n in nodes) else "circuit")
+            if any(n.kind in {"lens", "mirror", "ray"} for n in nodes)
+            else ("graph" if any(n.kind in {"axis", "point"} for n in nodes) else "circuit")
         )
         proposed = Diagram(
             id=diagram_id,
@@ -381,12 +418,12 @@ def render_pdf_diagram_crop(pdf_bytes: bytes, page_number: int, dpi: int = 200) 
 
 
 class OcrDiagramExtractor:
-    """Local Tesseract OCR diagram extractor (plus pre-verified fixtures as fallback)."""
+    """Local Tesseract OCR diagram extractor (plus verified fixtures in non-production)."""
 
     name = "Local OCR diagram check"
     simulated = False
 
-    def __init__(self, fallback: PreVerifiedGraph) -> None:
+    def __init__(self, fallback: PreVerifiedGraph | None) -> None:
         self.fallback = fallback
 
     @property
@@ -394,7 +431,7 @@ class OcrDiagramExtractor:
         return ProviderStatus(kind="diagram", name=self.name, simulated=self.simulated)
 
     def diagrams_for(self, pdf_sha256: str | None) -> list[Diagram]:
-        return self.fallback.diagrams_for(pdf_sha256)
+        return self.fallback.diagrams_for(pdf_sha256) if self.fallback is not None else []
 
 
 class GeminiVisionDiagramExtractor:
@@ -403,7 +440,7 @@ class GeminiVisionDiagramExtractor:
     name = "Gemini Vision + OCR"
     simulated = False
 
-    def __init__(self, fallback: PreVerifiedGraph) -> None:
+    def __init__(self, fallback: PreVerifiedGraph | None) -> None:
         self.fallback = fallback
 
     @property
@@ -411,18 +448,19 @@ class GeminiVisionDiagramExtractor:
         return ProviderStatus(kind="diagram", name=self.name, simulated=self.simulated)
 
     def diagrams_for(self, pdf_sha256: str | None) -> list[Diagram]:
-        return self.fallback.diagrams_for(pdf_sha256)
+        return self.fallback.diagrams_for(pdf_sha256) if self.fallback is not None else []
 
 
 def create_diagram_extractor(settings: Settings) -> DiagramExtractor:
     base = PreVerifiedGraph.from_dir(settings.fixtures_dir / settings.diagram_dir)
+    prod_fallback: PreVerifiedGraph | None = None if settings.app_env == "production" else base
     match settings.diagram:
         case "preverified":
             return base
         case "ocr":
-            return OcrDiagramExtractor(base)
+            return OcrDiagramExtractor(prod_fallback)
         case "gemini":
             if settings.gemini_api_key:
-                return GeminiVisionDiagramExtractor(base)
+                return GeminiVisionDiagramExtractor(prod_fallback)
             log.warning("DIAGRAM=gemini requested without GEMINI_API_KEY; using local OCR check.")
-            return OcrDiagramExtractor(base)
+            return OcrDiagramExtractor(prod_fallback)

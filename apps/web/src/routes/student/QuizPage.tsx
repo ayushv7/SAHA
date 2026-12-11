@@ -59,6 +59,7 @@ function Quiz({
           {bundle.from === 'device'
             ? 'Offline: using the quiz saved on this device.'
             : 'Saved on this device, so it works offline.'}
+          {quiz.source_label ? ` · ${quiz.source_label}` : ''}
         </p>
       </PageHeader>
       {questions.length === 0 ? (

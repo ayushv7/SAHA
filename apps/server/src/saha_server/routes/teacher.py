@@ -38,6 +38,7 @@ from saha_server.auth import (
 from saha_server.chunking import TextChunk, chunk_notes, chunk_pages
 from saha_server.config import Settings
 from saha_server.lan import lan_address
+from saha_server.observability import probe_readiness
 from saha_server.pdf import UnreadablePdfError
 from saha_server.providers.diagram import analyze_diagram_image, render_pdf_diagram_crop
 from saha_server.providers.speech import (
@@ -47,10 +48,17 @@ from saha_server.providers.speech import (
     SpeechUnavailableError,
     WhisperSpeechProvider,
 )
-from saha_server.repository import NewFile, Repository, SessionAlreadyLiveError, SessionNotLiveError
+from saha_server.quiz import generate_chapter_quiz, validate_question_grounding
+from saha_server.repository import (
+    NewFile,
+    Repository,
+    SessionAlreadyLiveError,
+    SessionNotLiveError,
+)
 from saha_server.routes.deps import (
     audio_limiter_of,
     chapter_questions_for,
+    chapter_quiz_bundle,
     checked_diagrams,
     fingerprint,
     repo_of,
@@ -70,9 +78,13 @@ from saha_server.schemas import (
     Overview,
     PinRequest,
     ProviderStatus,
+    QuizQuestion,
+    ReadinessResponse,
     ReviewItem,
+    SaveQuizRequest,
     SessionSummary,
     StartSessionRequest,
+    TeacherChapterQuiz,
     TeacherHealth,
     TopicInsight,
     TranscriptLine,
@@ -83,14 +95,18 @@ from saha_server.schemas import (
 from saha_server.ulr_extractor import (
     ProgressCallback,
     extract_chapter_ulr,
+    image_to_single_page_pdf,
     normalize_ocr_language,
+    safe_filename,
     validate_pdf_bytes,
+    validate_upload_signature,
 )
 from saha_server.upload_jobs import UploadJobStore
 
 public = APIRouter()
 router = APIRouter(dependencies=[Depends(require_teacher)])
 
+DOCUMENT_SUFFIXES = {".pdf", ".png", ".jpg", ".jpeg"}
 NOTES_SUFFIXES = {".txt", ".md"}
 SHARED_TYPES = {
     ".pdf": "application/pdf",
@@ -126,7 +142,23 @@ def teacher_health(request: Request) -> TeacherHealth:
         student_port=settings.student_public_port or settings.port,
         pin_set=repo_of(request).pin_hash() is not None,
         speech=ProviderStatus(kind="speech", name=speech.name, simulated=speech.simulated),
+        environment=settings.app_env,
     )
+
+
+@public.get("/api/teacher/ready")
+def teacher_ready(request: Request, response: Response) -> ReadinessResponse:
+    settings = settings_of(request)
+    report = probe_readiness(
+        db=request.app.state.db,
+        settings=settings,
+        speech=speech_of(request),
+        tutor=request.app.state.tutor,
+        diagrams=request.app.state.diagrams,
+    )
+    if report.status == "unavailable":
+        response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+    return report
 
 
 @public.get("/api/teacher/auth")
@@ -204,7 +236,11 @@ def _process_and_save_chapter(
     repo: Repository,
     subject: str,
     title: str,
-    pdf_name: str,
+    educational_level: str | None,
+    doc_name: str,
+    doc_suffix: str,
+    doc_media_type: str,
+    raw_doc_bytes: bytes,
     pdf_bytes: bytes,
     notes_file: tuple[str, str, bytes, str] | None,
     ocr_language: str | None,
@@ -214,7 +250,8 @@ def _process_and_save_chapter(
         pdf_bytes,
         subject=subject,
         title=title,
-        original_filename=pdf_name,
+        educational_level=educational_level,
+        original_filename=doc_name,
         settings=settings,
         repo=repo,
         ocr_language=ocr_language,
@@ -224,13 +261,14 @@ def _process_and_save_chapter(
 
     files_dir = settings.files_dir
     files_dir.mkdir(parents=True, exist_ok=True)
+    stored_doc = _store(files_dir, raw_doc_bytes, doc_suffix)
     new_files = [
         NewFile(
             kind="pdf",
-            filename=pdf_name,
-            stored_name=_store(files_dir, pdf_bytes, ".pdf"),
-            media_type="application/pdf",
-            size_bytes=len(pdf_bytes),
+            filename=doc_name,
+            stored_name=stored_doc,
+            media_type=doc_media_type,
+            size_bytes=len(raw_doc_bytes),
         )
     ]
 
@@ -247,9 +285,14 @@ def _process_and_save_chapter(
             )
         )
 
-    pdf_sha256 = hashlib.sha256(pdf_bytes).hexdigest()
+    pdf_sha256 = hashlib.sha256(raw_doc_bytes).hexdigest()
     chapter_id = repo.create_chapter(
-        subject, title, pdf_sha256, new_files, chunks, ulr=extracted.ulr
+        subject,
+        title,
+        pdf_sha256,
+        new_files,
+        chunks,
+        ulr=extracted.ulr.model_copy(update={"pdf_sha256": pdf_sha256}),
     )
     detail = repo.chapter_detail(chapter_id)
     if detail is None:
@@ -261,11 +304,16 @@ async def _run_upload_job(
     *,
     job_id: str,
     jobs: UploadJobStore,
+    ocr_semaphore: asyncio.Semaphore,
     settings: Settings,
     repo: Repository,
     subject: str,
     title: str,
-    pdf_name: str,
+    educational_level: str | None,
+    doc_name: str,
+    doc_suffix: str,
+    doc_media_type: str,
+    raw_doc_bytes: bytes,
     pdf_bytes: bytes,
     notes_file: tuple[str, str, bytes, str] | None,
     ocr_language: str | None,
@@ -274,7 +322,7 @@ async def _run_upload_job(
         verb = (
             "Running local OCR"
             if stage == "ocr"
-            else ("Structuring lesson" if stage == "structuring" else "Reading PDF")
+            else ("Structuring lesson" if stage == "structuring" else "Reading document")
         )
         jobs.update(
             job_id,
@@ -287,19 +335,24 @@ async def _run_upload_job(
         )
 
     try:
-        jobs.update(job_id, status="processing", stage="reading", message="Processing PDF...")
-        detail = await asyncio.to_thread(
-            _process_and_save_chapter,
-            settings=settings,
-            repo=repo,
-            subject=subject,
-            title=title,
-            pdf_name=pdf_name,
-            pdf_bytes=pdf_bytes,
-            notes_file=notes_file,
-            ocr_language=ocr_language,
-            on_progress=report,
-        )
+        jobs.update(job_id, status="processing", stage="reading", message="Processing document...")
+        async with ocr_semaphore:
+            detail = await asyncio.to_thread(
+                _process_and_save_chapter,
+                settings=settings,
+                repo=repo,
+                subject=subject,
+                title=title,
+                educational_level=educational_level,
+                doc_name=doc_name,
+                doc_suffix=doc_suffix,
+                doc_media_type=doc_media_type,
+                raw_doc_bytes=raw_doc_bytes,
+                pdf_bytes=pdf_bytes,
+                notes_file=notes_file,
+                ocr_language=ocr_language,
+                on_progress=report,
+            )
         pages = detail.ulr_summary.total_pages if detail.ulr_summary else 0
         ocr_pages = detail.ulr_summary.ocr_pages if detail.ulr_summary else 0
         jobs.update(
@@ -332,12 +385,14 @@ async def upload_chapter(
     subject: Annotated[str, Form(min_length=1, max_length=80)],
     title: Annotated[str, Form(min_length=1, max_length=160)],
     pdf: Annotated[UploadFile, File()],
+    educational_level: Annotated[str | None, Form(max_length=60)] = None,
     notes: Annotated[UploadFile | None, File()] = None,
     ocr_language: Annotated[str | None, Form()] = None,
     background: Annotated[bool, Form()] = False,
 ) -> ChapterDetail | UploadJobStatus:
     settings = settings_of(request)
     subject, title = subject.strip(), title.strip()
+    level = educational_level.strip() if educational_level and educational_level.strip() else None
     if not subject or not title:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "Enter a subject and a chapter title."
@@ -350,35 +405,34 @@ async def upload_chapter(
         except ValueError as error:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
 
-    pdf_name = Path(pdf.filename or "chapter.pdf").name
-    if not pdf_name.lower().endswith(".pdf"):
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT, "The chapter file must be a PDF."
-        )
-    pdf_bytes = await _read_limited(pdf, settings.max_upload_bytes, "PDF")
+    doc_name = safe_filename(pdf.filename, "chapter.pdf")
+    raw_doc_bytes = await _read_limited(pdf, settings.max_upload_bytes, "chapter file")
     try:
-        total_pages = validate_pdf_bytes(pdf_bytes)
+        doc_suffix, doc_media_type = validate_upload_signature(
+            doc_name, raw_doc_bytes, DOCUMENT_SUFFIXES
+        )
+        if doc_suffix == ".pdf":
+            pdf_bytes = raw_doc_bytes
+            total_pages = validate_pdf_bytes(pdf_bytes)
+        else:
+            img_kind = "png" if doc_suffix == ".png" else "jpeg"
+            pdf_bytes = image_to_single_page_pdf(raw_doc_bytes, img_kind)
+            total_pages = 1
     except UnreadablePdfError as error:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
 
     notes_file: tuple[str, str, bytes, str] | None = None
     if notes is not None and notes.filename:
-        notes_name = Path(notes.filename).name
-        suffix = Path(notes_name).suffix.lower()
-        if suffix not in NOTES_SUFFIXES:
-            raise HTTPException(
-                status.HTTP_422_UNPROCESSABLE_CONTENT, "Notes must be a .txt or .md file."
-            )
+        notes_name = safe_filename(notes.filename, "notes.txt")
         notes_bytes = await _read_limited(notes, settings.max_upload_bytes, "notes file")
         try:
-            notes_text = notes_bytes.decode("utf-8")
-        except UnicodeDecodeError as error:
-            raise HTTPException(
-                status.HTTP_422_UNPROCESSABLE_CONTENT, "Notes must be saved as UTF-8 text."
-            ) from error
-        notes_file = (notes_name, suffix, notes_bytes, notes_text)
+            notes_suffix, _ = validate_upload_signature(notes_name, notes_bytes, NOTES_SUFFIXES)
+        except UnreadablePdfError as error:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
+        notes_file = (notes_name, notes_suffix, notes_bytes, notes_bytes.decode("utf-8"))
 
     repo = repo_of(request)
+    ocr_sem: asyncio.Semaphore = request.app.state.ocr_semaphore
     if background:
         jobs = upload_jobs_of(request)
         job = jobs.create(total_pages=total_pages, message=f"Queued {total_pages} pages...")
@@ -386,11 +440,16 @@ async def upload_chapter(
             _run_upload_job(
                 job_id=job.job_id,
                 jobs=jobs,
+                ocr_semaphore=ocr_sem,
                 settings=settings,
                 repo=repo,
                 subject=subject,
                 title=title,
-                pdf_name=pdf_name,
+                educational_level=level,
+                doc_name=doc_name,
+                doc_suffix=doc_suffix,
+                doc_media_type=doc_media_type,
+                raw_doc_bytes=raw_doc_bytes,
                 pdf_bytes=pdf_bytes,
                 notes_file=notes_file,
                 ocr_language=validated_lang,
@@ -403,19 +462,138 @@ async def upload_chapter(
         return job
 
     try:
-        return await asyncio.to_thread(
-            _process_and_save_chapter,
-            settings=settings,
-            repo=repo,
-            subject=subject,
-            title=title,
-            pdf_name=pdf_name,
-            pdf_bytes=pdf_bytes,
-            notes_file=notes_file,
-            ocr_language=validated_lang,
-        )
+        async with ocr_sem:
+            return await asyncio.to_thread(
+                _process_and_save_chapter,
+                settings=settings,
+                repo=repo,
+                subject=subject,
+                title=title,
+                educational_level=level,
+                doc_name=doc_name,
+                doc_suffix=doc_suffix,
+                doc_media_type=doc_media_type,
+                raw_doc_bytes=raw_doc_bytes,
+                pdf_bytes=pdf_bytes,
+                notes_file=notes_file,
+                ocr_language=validated_lang,
+            )
     except UnreadablePdfError as error:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
+
+
+@router.delete("/api/teacher/chapters/{chapter_id}")
+def delete_chapter(request: Request, chapter_id: int) -> dict[str, int]:
+    """Delete a chapter and safely remove its stored files from disk."""
+    stored_names = repo_of(request).delete_chapter(chapter_id)
+    if stored_names is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Chapter not found.")
+    files_dir = settings_of(request).files_dir
+    for name in stored_names:
+        candidate = (files_dir / Path(name).name).resolve()
+        if candidate.is_relative_to(files_dir.resolve()):
+            candidate.unlink(missing_ok=True)
+    return {"deleted": chapter_id}
+
+
+@router.get("/api/teacher/chapters/{chapter_id}/quiz")
+def get_teacher_quiz(request: Request, chapter_id: int) -> TeacherChapterQuiz:
+    repo = repo_of(request)
+    stored = repo.chapter_quiz(chapter_id)
+    if stored is not None:
+        questions, origin, verified = stored
+        return TeacherChapterQuiz(
+            chapter_id=chapter_id, questions=questions, origin=origin, verified=verified
+        )
+    bundle = chapter_quiz_bundle(request, chapter_id)
+    if bundle is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Chapter not found.")
+    questions, verified, _ = bundle
+    origin = questions[0].origin if questions and questions[0].origin else "generated-ulr"
+    return TeacherChapterQuiz(
+        chapter_id=chapter_id,
+        questions=questions,
+        origin=origin,
+        verified=bool(verified),
+    )
+
+
+@router.post("/api/teacher/chapters/{chapter_id}/quiz/generate")
+async def generate_teacher_quiz(request: Request, chapter_id: int) -> TeacherChapterQuiz:
+    """Generate grounded MCQs from the chapter's ULR and local model, saved as unverified."""
+    repo = repo_of(request)
+    settings = settings_of(request)
+    exists, pdf_sha256, chunks = repo.chapter_chunks(chapter_id)
+    if not exists:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Chapter not found.")
+    ulr = repo.chapter_ulr(chapter_id)
+    questions, origin, model_name = await asyncio.to_thread(
+        generate_chapter_quiz,
+        ulr,
+        chunks,
+        settings=settings,
+        pdf_sha256=pdf_sha256 or "",
+    )
+    repo.save_chapter_quiz(
+        chapter_id,
+        questions,
+        origin=origin,
+        model_name=model_name,
+        verified=False,
+    )
+    return TeacherChapterQuiz(
+        chapter_id=chapter_id,
+        questions=questions,
+        origin=origin,
+        verified=False,
+    )
+
+
+@router.put("/api/teacher/chapters/{chapter_id}/quiz")
+def save_teacher_quiz(
+    request: Request, chapter_id: int, body: SaveQuizRequest
+) -> TeacherChapterQuiz:
+    """Review, edit, and verify or save chapter practice questions."""
+    repo = repo_of(request)
+    exists, _, chunks = repo.chapter_chunks(chapter_id)
+    if not exists:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Chapter not found.")
+    cleaned: list[QuizQuestion] = []
+    for q in body.questions:
+        opts = [" ".join(o.split()).strip() for o in q.options]
+        if (
+            len(opts) != 4
+            or len({o.casefold() for o in opts}) != 4
+            or not (0 <= q.answer_index < 4)
+            or not q.prompt.strip()
+            or not q.explanation.strip()
+        ):
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                f"Question '{q.id}' must have 4 distinct options,"
+                " a valid answer_index, and an explanation.",
+            )
+        updated_q = q.model_copy(
+            update={
+                "options": opts,
+                "prompt": q.prompt.strip(),
+                "explanation": q.explanation.strip(),
+            }
+        )
+        if not validate_question_grounding(updated_q, chunks) and not body.verified:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                f"Question '{q.id}' explanation is not supported by page {q.page}.",
+            )
+        cleaned.append(updated_q)
+    origin = "teacher-verified" if body.verified else "generated-ulr"
+    repo.save_chapter_quiz(chapter_id, cleaned, origin=origin, verified=body.verified)
+    return TeacherChapterQuiz(
+        chapter_id=chapter_id,
+        questions=cleaned,
+        origin=origin,
+        verified=body.verified,
+    )
 
 
 @router.get("/api/teacher/chapters/jobs/{job_id}")
@@ -432,15 +610,15 @@ async def share_file(
 ) -> ChapterFile:
     """Shares a file with the class: it appears in the chapter for every student."""
     settings = settings_of(request)
-    name = Path(file.filename or "shared").name
-    suffix = Path(name).suffix.lower()
-    media_type = SHARED_TYPES.get(suffix)
-    if media_type is None:
+    name = safe_filename(file.filename, "shared.txt")
+    data = await _read_limited(file, settings.max_upload_bytes, "file")
+    try:
+        suffix, media_type = validate_upload_signature(name, data, set(SHARED_TYPES))
+    except UnreadablePdfError as error:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
-            "Share a PDF, text, Markdown, PNG or JPEG file.",
-        )
-    data = await _read_limited(file, settings.max_upload_bytes, "file")
+            f"Invalid shared file: {error}",
+        ) from error
     settings.files_dir.mkdir(parents=True, exist_ok=True)
     added = repo_of(request).add_file(
         chapter_id,
@@ -563,6 +741,22 @@ async def upload_audio_chunk(
     if saved is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Session not found.")
     return AudioChunkResponse(lines=saved, retained=retained)
+
+
+@router.delete("/api/teacher/sessions/{session_id}/audio")
+def delete_session_audio(request: Request, session_id: int) -> dict[str, int]:
+    """Delete optionally retained raw audio clips for a session."""
+    if repo_of(request).session(session_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Session not found.")
+    session_audio_dir = settings_of(request).audio_dir / f"session-{session_id}"
+    removed = 0
+    if session_audio_dir.is_dir():
+        for clip in session_audio_dir.iterdir():
+            if clip.is_file():
+                clip.unlink(missing_ok=True)
+                removed += 1
+        session_audio_dir.rmdir()
+    return {"deleted_files": removed}
 
 
 @public.websocket("/ws/teacher/sessions/{session_id}")
@@ -764,7 +958,12 @@ async def analyze_chapter_diagram(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Chapter not found.")
 
     if image is not None and image.filename:
+        image_name = safe_filename(image.filename, "diagram.png")
         image_bytes = await _read_limited(image, settings.max_upload_bytes, "diagram image")
+        try:
+            validate_upload_signature(image_name, image_bytes, {".png", ".jpg", ".jpeg"})
+        except UnreadablePdfError as error:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
     else:
         pdf_file = next((f for f in detail.files if f.kind == "pdf"), None)
         stored = repo.stored_file(pdf_file.id) if pdf_file else None

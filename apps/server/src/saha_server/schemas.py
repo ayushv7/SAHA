@@ -8,12 +8,23 @@ from saha_server.ulr import UlrDocument, UlrSummary
 
 __all__ = ["UlrDocument", "UlrSummary"]
 
+AppEnvironment = Literal["development", "test", "production"]
 ProviderKind = Literal["speech", "tutor", "diagram"]
+DiagnosticProviderKind = Literal["speech", "tutor", "diagram", "ocr"]
+ProviderState = Literal["healthy", "degraded", "unavailable", "simulated"]
 ChapterFileKind = Literal["pdf", "notes", "shared"]
 ChunkSource = Literal["pdf", "notes", "transcript"]
 SessionStatus = Literal["live", "ended"]
 AnswerMode = Literal["standard", "simpler", "example", "steps"]
 AnswerOrigin = Literal["cached", "local-model", "cloud"]
+TutorToolName = Literal[
+    "search_lesson",
+    "open_lesson_section",
+    "explore_diagram",
+    "simplify_explanation",
+    "read_aloud",
+    "generate_quiz",
+]
 
 
 class ProviderStatus(BaseModel):
@@ -22,10 +33,32 @@ class ProviderStatus(BaseModel):
     simulated: bool
 
 
+class ProviderDiagnostic(BaseModel):
+    kind: DiagnosticProviderKind
+    name: str
+    state: ProviderState
+    simulated: bool
+    detail: str | None = None
+
+
+class DatabaseHealth(BaseModel):
+    ok: bool
+    schema_version: int
+    integrity: str
+
+
 class HealthResponse(BaseModel):
     status: Literal["ok"] = "ok"
     lan_host: str
     providers: list[ProviderStatus]
+    environment: AppEnvironment = "development"
+
+
+class ReadinessResponse(BaseModel):
+    status: Literal["healthy", "degraded", "unavailable"]
+    environment: AppEnvironment
+    database: DatabaseHealth
+    providers: list[ProviderDiagnostic]
 
 
 class ChapterSummary(BaseModel):
@@ -150,6 +183,16 @@ class TutorRetrievalTrace(BaseModel):
     used: list[TutorRetrievedPassage]
 
 
+class TutorToolAction(BaseModel):
+    tool: TutorToolName
+    label: str
+    page: int | None = None
+    chunk_id: int | None = None
+    diagram_id: str | None = None
+    query: str | None = None
+    mode: AnswerMode | None = None
+
+
 class TutorAskResponse(BaseModel):
     kind: Literal["answer", "no-answer"]
     chapter_id: int
@@ -161,6 +204,7 @@ class TutorAskResponse(BaseModel):
     reason: Literal["off-topic", "uncovered"] | None = None
     retrieval: TutorRetrievalTrace
     fallback_reason: str | None = None
+    suggested_actions: list[TutorToolAction] = []
 
 
 class QuizQuestion(BaseModel):
@@ -179,6 +223,8 @@ class Quiz(BaseModel):
     """Questions for a chapter; empty when there is no quiz for it."""
 
     questions: list[QuizQuestion]
+    verified: bool | None = None
+    source_label: str | None = None
 
 
 class QuizAttempt(BaseModel):
@@ -280,6 +326,7 @@ class TeacherHealth(BaseModel):
     student_port: int
     pin_set: bool
     speech: ProviderStatus | None = None
+    environment: AppEnvironment = "development"
 
 
 class AudioChunkResponse(BaseModel):
@@ -373,3 +420,15 @@ class Overview(BaseModel):
     correct: int
     live: SessionSummary | None
     recent: list[ChapterSummary]
+
+
+class TeacherChapterQuiz(BaseModel):
+    chapter_id: int
+    questions: list[QuizQuestion]
+    origin: str
+    verified: bool
+
+
+class SaveQuizRequest(BaseModel):
+    questions: list[QuizQuestion]
+    verified: bool = True

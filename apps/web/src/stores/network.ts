@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import type { AppEnvironment } from '@saha/shared';
 
 /** The demo network switch. It simulates conditions inside the app; real loss still applies. */
 export type DemoNetwork = 'online' | 'lan' | 'offline';
@@ -28,9 +29,11 @@ export function connectivity({ demo, browserOnline, serverReachable }: NetworkSt
 }
 
 interface NetworkStore extends NetworkState {
+  environment: AppEnvironment;
   setDemo: (demo: DemoNetwork) => void;
   setBrowserOnline: (online: boolean) => void;
   setServerReachable: (reachable: boolean) => void;
+  setEnvironment: (environment: AppEnvironment) => void;
 }
 
 export const useNetwork = create<NetworkStore>()(
@@ -39,6 +42,7 @@ export const useNetwork = create<NetworkStore>()(
       demo: 'online',
       browserOnline: typeof navigator === 'undefined' ? true : navigator.onLine,
       serverReachable: true,
+      environment: 'development',
       setDemo: (demo) => {
         set({ demo });
       },
@@ -47,6 +51,9 @@ export const useNetwork = create<NetworkStore>()(
       },
       setServerReachable: (serverReachable) => {
         set((s) => (s.serverReachable === serverReachable ? s : { serverReachable }));
+      },
+      setEnvironment: (environment) => {
+        set((s) => (s.environment === environment ? s : { environment }));
       },
     }),
     // Only the switch persists; the real conditions are re-measured on every load.

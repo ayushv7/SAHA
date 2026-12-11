@@ -5,7 +5,11 @@ x-saha: &saha
   build: .
   image: saha:local
   environment:
+    APP_ENV: ${APP_ENV:-development}
+    SECURE_COOKIE: ${SECURE_COOKIE:-false}
+    CORS_ORIGINS: ${CORS_ORIGINS:-}
     SPEECH: ${SPEECH:-scripted}
+    ALLOW_AUDIO_RETENTION: ${ALLOW_AUDIO_RETENTION:-false}
     WHISPER_MODEL: ${WHISPER_MODEL:-small}
     WHISPER_DEVICE: ${WHISPER_DEVICE:-cpu}
     WHISPER_COMPUTE_TYPE: ${WHISPER_COMPUTE_TYPE:-int8}

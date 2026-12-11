@@ -7,7 +7,7 @@ from fastapi import APIRouter, HTTPException, Request, status
 from fastapi.responses import FileResponse
 
 from saha_server.routes.deps import (
-    chapter_questions_for,
+    chapter_quiz_bundle,
     checked_diagrams,
     diagrams_of,
     fingerprint,
@@ -113,10 +113,11 @@ def chapter_diagrams(request: Request, chapter_id: int) -> DiagramSet:
 
 @router.get("/api/chapters/{chapter_id}/quiz")
 def chapter_quiz(request: Request, chapter_id: int) -> Quiz:
-    questions = chapter_questions_for(request, chapter_id)
-    if questions is None:
+    bundle = chapter_quiz_bundle(request, chapter_id)
+    if bundle is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Chapter not found.")
-    return Quiz(questions=questions)
+    questions, verified, source_label = bundle
+    return Quiz(questions=questions, verified=verified, source_label=source_label)
 
 
 @router.get("/files/{file_id}")
@@ -125,7 +126,12 @@ def download_file(request: Request, file_id: int) -> FileResponse:
     path = settings_of(request).files_dir / stored.stored_name if stored else None
     if stored is None or path is None or not path.is_file():
         raise HTTPException(status.HTTP_404_NOT_FOUND, "File not found.")
-    return FileResponse(path, media_type=stored.media_type, filename=stored.filename)
+    return FileResponse(
+        path,
+        media_type=stored.media_type,
+        filename=stored.filename,
+        headers={"X-Content-Type-Options": "nosniff"},
+    )
 
 
 @router.get("/api/sessions")

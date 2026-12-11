@@ -27,7 +27,12 @@ export function useTutorSession(tutor: TutorProvider, options: Options) {
   }, []);
 
   const run = useCallback(
-    async (id: number, question: string, mode: AnswerMode) => {
+    async (
+      id: number,
+      question: string,
+      mode: AnswerMode,
+      opts?: { diagramId?: string; followUpContext?: string },
+    ) => {
       // One answer streams at a time; starting another stops the previous one.
       for (const [otherId, controller] of controllers.current) {
         controller.abort();
@@ -42,6 +47,8 @@ export function useTutorSession(tutor: TutorProvider, options: Options) {
           mode,
           signal,
           typingDelayMs: optionsRef.current.typingDelayMs,
+          ...(opts?.diagramId ? { diagramId: opts.diagramId } : {}),
+          ...(opts?.followUpContext ? { followUpContext: opts.followUpContext } : {}),
         });
         for await (const event of events) {
           if (event.type === 'retrieval')
@@ -68,10 +75,14 @@ export function useTutorSession(tutor: TutorProvider, options: Options) {
   );
 
   const ask = useCallback(
-    (question: string, mode: AnswerMode = 'standard') => {
+    (
+      question: string,
+      mode: AnswerMode = 'standard',
+      opts?: { diagramId?: string; followUpContext?: string },
+    ) => {
       const id = nextId.current++;
       dispatch({ type: 'start', id, question, mode });
-      void run(id, question, mode);
+      void run(id, question, mode, opts);
     },
     [run],
   );

@@ -34,4 +34,11 @@ describe('validateUpload', () => {
     expect(errors.pdf).toMatch(/PDF/);
     expect(errors.notes).toMatch(/\.txt or \.md/);
   });
+
+  it('accepts scanned PNG/JPEG textbook page images', () => {
+    const img = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], 'page1.png', {
+      type: 'image/png',
+    });
+    expect(validateUpload(form({ subject: 'Science', title: 'Optics', pdf: img }))).toEqual({});
+  });
 });

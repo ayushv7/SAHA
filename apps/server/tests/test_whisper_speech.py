@@ -387,3 +387,60 @@ def test_cached_real_whisper_model_transcribes_synthetic_fixture() -> None:
     transcript = " ".join(seg.text for seg in segments).lower()
     assert len(segments) >= 1
     assert "current" in transcript or "charge" in transcript
+
+
+def test_whisper_silence_noise_gating_spoof_rejection_and_audio_cleanup(tmp_path: Path) -> None:
+    def guard_responder(_pcm: np.ndarray) -> list[Any]:
+        return [
+            SimpleNamespace(text="Thank you.", start=0.0, end=0.5, no_speech_prob=0.95),
+            SimpleNamespace(text="Real spoken line.", start=0.5, end=1.2, no_speech_prob=0.1),
+        ]
+
+    provider = WhisperSpeechProvider(
+        model_factory=lambda: FakeWhisperModel(responder=guard_responder)
+    )
+    # High no_speech_prob hallucinations are filtered out while spoken segments remain.
+    segs = provider.transcribe_chunk(_make_wav(0.3))
+    assert [s.text for s in segs] == ["Real spoken line."]
+
+    # Real local Whisper + Silero VAD suppresses pure silence when cached locally.
+    if _hf_small_cached():
+        real_provider = WhisperSpeechProvider(
+            model="small",
+            device="cpu",
+            compute_type="int8",
+            language="en",
+            local_files_only=True,
+        )
+        silent_pcm = np.zeros(16_000, dtype=np.int16)
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as wf:
+            wf.setnchannels(1)
+            wf.setsampwidth(2)
+            wf.setframerate(16_000)
+            wf.writeframes(silent_pcm.tobytes())
+        assert real_provider.transcribe_chunk(buf.getvalue()) == []
+
+    # Spoofed HTML upload rejected & retained session audio can be explicitly deleted.
+    settings = _whisper_settings(tmp_path)
+    with TestClient(create_teacher_app(settings, speech_factory=lambda: provider)) as raw_t:
+        teacher = log_in_teacher(raw_t)
+        ch = upload_chapter(teacher, notes=False)
+        session = teacher.post("/api/teacher/sessions", json={"chapter_id": ch["id"]}).json()
+
+        html_bad = teacher.post(
+            f"/api/teacher/sessions/{session['id']}/audio",
+            files={"audio": ("bad.wav", b"<!DOCTYPE html><html></html>", "audio/wav")},
+        )
+        assert html_bad.status_code == 422
+
+        ok = teacher.post(
+            f"/api/teacher/sessions/{session['id']}/audio",
+            data={"retain_audio": "true"},
+            files={"audio": ("clip.wav", _make_wav(0.3), "audio/wav")},
+        )
+        assert ok.status_code == 200
+        assert ok.json()["retained"] is True
+        cleaned = teacher.delete(f"/api/teacher/sessions/{session['id']}/audio")
+        assert cleaned.status_code == 200
+        assert cleaned.json()["deleted_files"] == 1

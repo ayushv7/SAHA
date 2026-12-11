@@ -21,6 +21,7 @@ describe('LocalModelTutor', () => {
   afterEach(() => {
     useNetwork.getState().setDemo('online');
     useNetwork.getState().setServerReachable(true);
+    useNetwork.getState().setEnvironment('development');
     vi.unstubAllGlobals();
   });
 
@@ -177,5 +178,60 @@ describe('LocalModelTutor', () => {
     await expect(collect(noFallbackTutor.ask('What is Ohm’s law?'))).rejects.toThrow(
       /Ollama unavailable/,
     );
+  });
+
+  it('refuses silent fixture fallback on 503 in production and preserves suggestedActions', async () => {
+    useNetwork.getState().setEnvironment('production');
+    const ohmChunk = chunkWith('V = IR');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() =>
+        Promise.resolve(
+          new Response(JSON.stringify({ detail: 'Ollama unavailable' }), {
+            status: 503,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        ),
+      ),
+    );
+    const prodTutor = new LocalModelTutor(1, sampleChunks, samplePack.answers, localStatus);
+    await expect(collect(prodTutor.ask("Explain Ohm's law"))).rejects.toThrow(/Ollama unavailable/);
+
+    const payloadWithTools: TutorAskResponse = {
+      kind: 'answer',
+      chapter_id: 1,
+      origin: 'local-model',
+      mode: 'standard',
+      format: 'paragraph',
+      sentences: [{ text: 'V = IR.', citation: null }],
+      available_modes: ['standard', 'simpler'],
+      reason: null,
+      retrieval: { searched: sampleChunks.length, used: [] },
+      fallback_reason: null,
+      suggested_actions: [
+        { tool: 'open_lesson_section', label: 'Open page 2', page: 2, chunk_id: ohmChunk.id },
+        { tool: 'generate_quiz', label: 'Practise quiz' },
+      ],
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() =>
+        Promise.resolve(
+          new Response(JSON.stringify(payloadWithTools), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        ),
+      ),
+    );
+    const events = await collect(prodTutor.ask("Explain Ohm's law"));
+    const done = events.at(-1);
+    expect(done?.type === 'done' && done.result.kind === 'answer').toBe(true);
+    if (done?.type === 'done' && done.result.kind === 'answer') {
+      expect(done.result.suggestedActions?.map((a) => a.tool)).toEqual([
+        'open_lesson_section',
+        'generate_quiz',
+      ]);
+    }
   });
 });

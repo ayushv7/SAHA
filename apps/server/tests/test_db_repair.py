@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from saha_server.app import create_student_app, create_teacher_app
 from saha_server.config import REPO_ROOT, SERVER_ROOT, Settings
-from saha_server.db import Database, canonical_short_label
+from saha_server.db import CURRENT_SCHEMA_VERSION, Database, canonical_short_label
 from tests.conftest import CHAPTER_PDF, log_in_teacher, make_settings
 
 
@@ -204,7 +204,7 @@ def test_v6_repair_migration_preserves_data_and_is_idempotent(tmp_path: Path) ->
         # Verify DB integrity, user_version, schema columns, PK, and preserved rows.
         with sqlite3.connect(settings.database_path) as conn:
             assert conn.execute("PRAGMA integrity_check").fetchone() == ("ok",)
-            assert conn.execute("PRAGMA user_version").fetchone() == (7,)
+            assert conn.execute("PRAGMA user_version").fetchone() == (CURRENT_SCHEMA_VERSION,)
             cols = conn.execute("PRAGMA table_info(diagram_labels)").fetchall()
             col_names = [c[1] for c in cols]
             assert col_names == [
@@ -288,7 +288,7 @@ def test_v6_repair_migration_preserves_data_and_is_idempotent(tmp_path: Path) ->
     Database(settings.database_path).initialize()
     with sqlite3.connect(settings.database_path) as conn:
         assert conn.execute("PRAGMA integrity_check").fetchone() == ("ok",)
-        assert conn.execute("PRAGMA user_version").fetchone() == (7,)
+        assert conn.execute("PRAGMA user_version").fetchone() == (CURRENT_SCHEMA_VERSION,)
         assert conn.execute("SELECT COUNT(*) FROM diagram_labels").fetchone() == (3,)
         assert conn.execute("SELECT COUNT(*) FROM files").fetchone() == (2,)
     _ = pdf_sha

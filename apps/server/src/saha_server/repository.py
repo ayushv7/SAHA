@@ -1,8 +1,9 @@
 """Reads and writes chapters, files, chunks, sessions and transcripts."""
 
+import json
 import sqlite3
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from saha_server.chunking import TextChunk, chunk_notes
 from saha_server.db import Database
@@ -16,12 +17,14 @@ from saha_server.schemas import (
     ConnectedDevice,
     Diagram,
     QuizAttempt,
+    QuizQuestion,
     SessionStatus,
     SessionSummary,
     Transcript,
     TranscriptLine,
     UlrDocument,
     UlrSummary,
+    UploadJobStatus,
 )
 
 
@@ -702,3 +705,142 @@ class Repository:
                     now_iso(),
                 ),
             )
+
+    # ---- persistent upload jobs, quizzes, and maintenance ----
+
+    def delete_chapter(self, chapter_id: int) -> list[str] | None:
+        """Delete a chapter and cascade its children; returns stored filenames to unlink."""
+        with self.db.connect() as conn:
+            row = conn.execute("SELECT 1 FROM chapters WHERE id = ?", (chapter_id,)).fetchone()
+            if row is None:
+                return None
+            files = [
+                str(r["stored_name"])
+                for r in conn.execute(
+                    "SELECT stored_name FROM files WHERE chapter_id = ?", (chapter_id,)
+                ).fetchall()
+            ]
+            conn.execute("DELETE FROM chapters WHERE id = ?", (chapter_id,))
+            return files
+
+    def upsert_upload_job(self, job: UploadJobStatus) -> None:
+        now = now_iso()
+        with self.db.connect() as conn:
+            conn.execute(
+                "INSERT INTO upload_jobs"
+                " (job_id, status, stage, current_page, total_pages, ocr_pages, message,"
+                "  chapter_id, error, created_at, updated_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                " ON CONFLICT(job_id) DO UPDATE SET"
+                " status = excluded.status,"
+                " stage = excluded.stage,"
+                " current_page = excluded.current_page,"
+                " total_pages = excluded.total_pages,"
+                " ocr_pages = excluded.ocr_pages,"
+                " message = excluded.message,"
+                " chapter_id = excluded.chapter_id,"
+                " error = excluded.error,"
+                " updated_at = excluded.updated_at",
+                (
+                    job.job_id,
+                    job.status,
+                    job.stage,
+                    job.current_page,
+                    job.total_pages,
+                    job.ocr_pages,
+                    job.message,
+                    job.chapter_id,
+                    job.error,
+                    now,
+                    now,
+                ),
+            )
+
+    def get_upload_job(self, job_id: str) -> UploadJobStatus | None:
+        with self.db.connect() as conn:
+            row = conn.execute(
+                "SELECT job_id, status, stage, current_page, total_pages, ocr_pages,"
+                " message, chapter_id, error FROM upload_jobs WHERE job_id = ?",
+                (job_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        chapter = (
+            self.chapter_detail(int(row["chapter_id"]))
+            if row["status"] == "done" and row["chapter_id"] is not None
+            else None
+        )
+        return UploadJobStatus(
+            job_id=row["job_id"],
+            status=row["status"],
+            stage=row["stage"],
+            current_page=int(row["current_page"]),
+            total_pages=int(row["total_pages"]),
+            ocr_pages=int(row["ocr_pages"]),
+            message=row["message"],
+            chapter_id=row["chapter_id"],
+            chapter=chapter,
+            error=row["error"],
+        )
+
+    def save_chapter_quiz(
+        self,
+        chapter_id: int,
+        questions: list[QuizQuestion],
+        *,
+        origin: str,
+        model_name: str | None = None,
+        verified: bool = False,
+    ) -> bool:
+        now = now_iso()
+        payload = json.dumps([q.model_dump() for q in questions])
+        with self.db.connect() as conn:
+            exists = conn.execute("SELECT 1 FROM chapters WHERE id = ?", (chapter_id,)).fetchone()
+            if exists is None:
+                return False
+            conn.execute(
+                "INSERT INTO chapter_quizzes"
+                " (chapter_id, questions_json, origin, model_name,"
+                "  verified, created_at, updated_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?)"
+                " ON CONFLICT(chapter_id) DO UPDATE SET"
+                " questions_json = excluded.questions_json,"
+                " origin = excluded.origin,"
+                " model_name = excluded.model_name,"
+                " verified = excluded.verified,"
+                " updated_at = excluded.updated_at",
+                (chapter_id, payload, origin, model_name, 1 if verified else 0, now, now),
+            )
+        return True
+
+    def chapter_quiz(self, chapter_id: int) -> tuple[list[QuizQuestion], str, bool] | None:
+        with self.db.connect() as conn:
+            row = conn.execute(
+                "SELECT questions_json, origin, verified FROM chapter_quizzes WHERE chapter_id = ?",
+                (chapter_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        raw = json.loads(row["questions_json"])
+        questions = [QuizQuestion.model_validate(item) for item in raw]
+        return questions, str(row["origin"]), bool(row["verified"])
+
+    def prune_expired_logins(self) -> int:
+        with self.db.connect() as conn:
+            cursor = conn.execute(
+                "DELETE FROM teacher_sessions WHERE expires_at <= ?", (now_iso(),)
+            )
+        return int(cursor.rowcount)
+
+    def end_stale_live_sessions(self, *, max_age_hours: int = 24) -> int:
+        cutoff = (datetime.now(UTC) - timedelta(hours=max(1, max_age_hours))).isoformat(
+            timespec="seconds"
+        )
+        with self.db.connect() as conn:
+            rows = conn.execute(
+                "SELECT id, chapter_id FROM sessions WHERE status = 'live' AND started_at <= ?",
+                (cutoff,),
+            ).fetchall()
+            for row in rows:
+                self._finish(conn, row["id"], row["chapter_id"])
+        return len(rows)

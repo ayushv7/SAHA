@@ -1,7 +1,9 @@
 import { useId, useRef, useState } from 'react';
-import type { AnswerMode, AnswerOrigin } from '@saha/shared';
+import { Link } from 'react-router';
+import type { AnswerMode, AnswerOrigin, TutorToolAction } from '@saha/shared';
 import { errorMessage } from '../../lib/api';
 import { getSpeechEngine } from '../../lib/speech/useReadAloud';
+import { useCitation } from '../../stores/citation';
 import { useSettings } from '../../stores/settings';
 import { AnswerBody } from './AnswerBody';
 import { isActive, type Exchange } from './exchanges';
@@ -22,6 +24,7 @@ export const NO_ANSWER = {
 } as const;
 
 interface Props {
+  chapterId?: number;
   exchange: Exchange;
   origin: AnswerOrigin;
   onStop: () => void;
@@ -61,9 +64,10 @@ function ModeButtons({ exchange, onMode }: Pick<Props, 'exchange' | 'onMode'>) {
   );
 }
 
-export function ExchangeView({ exchange, origin, onStop, onMode }: Props) {
+export function ExchangeView({ chapterId, exchange, origin, onStop, onMode }: Props) {
   const answerRef = useRef<HTMLDivElement>(null);
   const [speaking, setSpeaking] = useState(false);
+  const showCitation = useCitation((s) => s.show);
   const rate = useSettings((s) => s.speechRate);
   const voiceURI = useSettings((s) => s.voiceURI);
   const { question, status, retrieval, streamed, result } = exchange;
@@ -142,6 +146,112 @@ export function ExchangeView({ exchange, origin, onStop, onMode }: Props) {
               </button>
             )}
             <AnswerBody answer={result} />
+            {result.suggestedActions && result.suggestedActions.length > 0 && (
+              <div className="modes" role="group" aria-label="Suggested lesson actions">
+                {result.suggestedActions.map((action: TutorToolAction) => {
+                  if (action.tool === 'generate_quiz' && chapterId) {
+                    return (
+                      <Link
+                        key={action.tool}
+                        className="chip chip--compact"
+                        to={`/learn/${chapterId}/quiz`}
+                      >
+                        {action.label}
+                      </Link>
+                    );
+                  }
+                  if (action.tool === 'explore_diagram' && chapterId && action.diagram_id) {
+                    return (
+                      <Link
+                        key={action.tool}
+                        className="chip chip--compact"
+                        to={`/learn/${chapterId}/diagram/${action.diagram_id}`}
+                      >
+                        {action.label}
+                      </Link>
+                    );
+                  }
+                  if (action.tool === 'open_lesson_section') {
+                    const matchedSentence = result.sentences.find(
+                      (s) =>
+                        s.citation &&
+                        ((action.chunk_id && s.citation.chunkId === action.chunk_id) ||
+                          (action.page && s.citation.page === action.page)),
+                    );
+                    const matchedPassage = result.retrieval.used.find(
+                      (p) =>
+                        (action.chunk_id && p.chunkId === action.chunk_id) ||
+                        (action.page && p.page === action.page),
+                    );
+                    const targetCitation =
+                      matchedSentence?.citation ??
+                      (matchedPassage
+                        ? {
+                            chunkId: matchedPassage.chunkId,
+                            source: matchedPassage.source,
+                            page: matchedPassage.page,
+                            start: 0,
+                            end: matchedPassage.text.length,
+                          }
+                        : null);
+                    if (!targetCitation) return null;
+                    return (
+                      <button
+                        key={action.tool}
+                        type="button"
+                        className="chip chip--compact"
+                        onClick={(e) => {
+                          showCitation(targetCitation, e.currentTarget);
+                        }}
+                      >
+                        {action.label}
+                      </button>
+                    );
+                  }
+                  if (action.tool === 'simplify_explanation') {
+                    return (
+                      <button
+                        key={action.tool}
+                        type="button"
+                        className="chip chip--compact"
+                        onClick={() => {
+                          onMode('simpler');
+                        }}
+                      >
+                        {action.label}
+                      </button>
+                    );
+                  }
+                  if (action.tool === 'read_aloud' && speech.supported) {
+                    return (
+                      <button
+                        key={action.tool}
+                        type="button"
+                        className="chip chip--compact"
+                        onClick={toggleSpeak}
+                      >
+                        {action.label}
+                      </button>
+                    );
+                  }
+                  if (action.tool === 'search_lesson') {
+                    return (
+                      <button
+                        key={action.tool}
+                        type="button"
+                        className="chip chip--compact"
+                        onClick={() => {
+                          document.getElementById('lesson')?.scrollIntoView({ block: 'start' });
+                        }}
+                      >
+                        {action.label}
+                      </button>
+                    );
+                  }
+                  return null;
+                })}
+              </div>
+            )}
           </>
         )}
         {status === 'done' && result?.kind === 'no-answer' && (
