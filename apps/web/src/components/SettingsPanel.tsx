@@ -97,6 +97,29 @@ function useVoices(): VoiceOption[] {
   return voices;
 }
 
+function DyslexiaSetting() {
+  const dyslexia = useSettings((s) => s.dyslexia);
+  const update = useSettings((s) => s.update);
+  return (
+    <fieldset className="field">
+      <legend>Reading profile</legend>
+      <div className="choice-list">
+        <label>
+          <input
+            type="checkbox"
+            checked={dyslexia}
+            onChange={(e) => {
+              update({ dyslexia: e.target.checked });
+            }}
+          />
+          Dyslexia-friendly
+        </label>
+      </div>
+      <p className="field__hint">Wider spacing, shorter lines and no ruled lines.</p>
+    </fieldset>
+  );
+}
+
 function TypeOutSetting() {
   const typeOutAnswers = useSettings((s) => s.typeOutAnswers);
   const update = useSettings((s) => s.update);
@@ -217,6 +240,7 @@ export function SettingsPanel({ headingLevel = 2 }: { headingLevel?: 2 | 3 }) {
         <Heading id={`${id}-display`}>Display</Heading>
         <RadioGroup choice={textSize} />
         <RadioGroup choice={contrast} />
+        <DyslexiaSetting />
         <RadioGroup choice={spacing} />
         <RadioGroup choice={captionSize} />
       </section>

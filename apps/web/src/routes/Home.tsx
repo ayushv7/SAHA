@@ -4,7 +4,26 @@ import { PageHeader } from '../components/PageHeader';
 export function Home() {
   return (
     <>
-      <PageHeader title="Every student in the room can follow the lesson" eyebrow="SAHA">
+      <PageHeader
+        title="Every student in the room can follow the lesson"
+        heading={
+          <>
+            <span className="scribble">
+              Every student
+              <svg
+                viewBox="0 0 200 12"
+                preserveAspectRatio="none"
+                aria-hidden="true"
+                focusable="false"
+              >
+                <path d="M2 8 C 40 3, 70 11, 105 6 S 165 3, 198 7" />
+              </svg>
+            </span>{' '}
+            in the room can follow the lesson
+          </>
+        }
+        eyebrow="SAHA"
+      >
         <p className="lede">
           A teacher uploads a chapter and teaches as usual. Students see live captions on their own
           devices over the school network, and the transcript is saved into the chapter afterwards.

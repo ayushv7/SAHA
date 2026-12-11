@@ -1,18 +1,24 @@
-/* SAHA design tokens. Colours are from SPEC.md; every text pairing below meets WCAG 2.2 AA on --paper and --surface. */
+/* SAHA design tokens: "subtle paper" (see DESIGN.md). Every text pairing meets WCAG 2.2 AA on
+   --paper, --sheet and --surface; teal text on --surface uses --teal-ink. */
 :root {
-  --paper: #fafaf7;
-  --surface: #f1f0ea;
-  --surface-raised: #ffffff;
-  --ink: #111827;
-  --slate: #4b5563;
-  --rule: #d6d3c9;
+  --paper: #f8f6f1; /* the page */
+  --sheet: #fffefb; /* cards and panels */
+  --surface: #f3f1ea; /* tinted callouts */
+  --surface-raised: var(--sheet);
+  --ink: #1c1f24;
+  --slate: #55595f; /* graphite: secondary text */
+  --rule: #e6e1d6; /* hairlines */
+  --rule-strong: #cfc8b8; /* borders that must stay visible */
   --teal: #0a7f6f;
   --teal-ink: #086a5d; /* teal for text and links on --surface */
   --teal-wash: #e6f2ef;
   --orange: #c2410c;
   --orange-wash: #fdf1ea;
-  --focus: #111827;
-  --focus-halo: #fafaf7;
+  --focus: #1c1f24;
+  --focus-halo: #f8f6f1;
+  --shadow-sheet: 0 1px 0 var(--rule), 0 8px 24px rgb(28 31 36 / 0.06);
+  --radius-sheet: 7px;
+  --texture-opacity: 0.045;
 
   --font-display: 'Source Serif 4', Georgia, 'Times New Roman', serif;
   --font-body: 'Atkinson Hyperlegible', 'Segoe UI', system-ui, sans-serif;
@@ -29,7 +35,7 @@
   --caption-scale: 1;
   --caption-size: calc(1.75rem * var(--text-scale) * var(--caption-scale));
 
-  --leading: 1.55;
+  --leading: 1.6;
   --tracking: 0;
   --word-spacing: 0;
   --paragraph-gap: 1em;
@@ -43,7 +49,7 @@
   --space-7: 3rem;
   --space-8: 4.5rem;
 
-  --measure: 68ch;
+  --measure: 70ch;
   --page-width: 72rem;
   --radius: 4px;
   --border: 1px solid var(--rule);
@@ -77,8 +83,13 @@
 
 /* Settings panel: high contrast */
 :root[data-contrast='high'] {
+  /* High contrast overrides paper: pure white and black, no texture, no warm tint, no shadows. */
   --paper: #ffffff;
+  --sheet: #ffffff;
   --surface: #ffffff;
+  --rule-strong: #000000;
+  --shadow-sheet: none;
+  --texture-opacity: 0;
   --ink: #000000;
   --slate: #1f2937;
   --rule: #000000;
@@ -88,6 +99,16 @@
   --orange: #9a3412;
   --orange-wash: #ffffff;
   --border: 2px solid var(--rule);
+}
+
+/* Dyslexia-friendly keeps the warm paper (it helps) but drops ruled lines, widens spacing and
+   shortens lines. */
+:root[data-dyslexia='true'] {
+  --leading: 1.8;
+  --tracking: 0.05em;
+  --word-spacing: 0.16em;
+  --paragraph-gap: 1.5em;
+  --measure: 60ch;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -12,6 +12,8 @@ export interface Settings {
   contrast: Contrast;
   spacing: Spacing;
   captionSize: CaptionSize;
+  /** Dyslexia-friendly profile: wider spacing, shorter lines, no ruled lines. */
+  dyslexia: boolean;
   /** Show read-aloud controls (text to speech) across the app. */
   readAloud: boolean;
   speechRate: number;
@@ -22,7 +24,10 @@ export interface Settings {
   typeOutAnswers: boolean;
 }
 
-export type DisplaySettings = Pick<Settings, 'textSize' | 'contrast' | 'spacing' | 'captionSize'>;
+export type DisplaySettings = Pick<
+  Settings,
+  'textSize' | 'contrast' | 'spacing' | 'captionSize' | 'dyslexia'
+>;
 
 interface SettingsStore extends Settings {
   update: (patch: Partial<Settings>) => void;
@@ -36,6 +41,7 @@ export const defaultSettings: Settings = {
   contrast: 'standard',
   spacing: 'standard',
   captionSize: 'standard',
+  dyslexia: false,
   readAloud: false,
   speechRate: 1,
   voiceURI: null,
@@ -65,4 +71,5 @@ export function applySettings(settings: DisplaySettings, root: HTMLElement): voi
   root.dataset.contrast = settings.contrast;
   root.dataset.spacing = settings.spacing;
   root.dataset.captionSize = settings.captionSize;
+  root.dataset.dyslexia = String(settings.dyslexia);
 }

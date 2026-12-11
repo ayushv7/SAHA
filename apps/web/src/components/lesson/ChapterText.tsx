@@ -41,17 +41,30 @@ export function ChapterText({ chunks, readingId = null, cited = null }: ChapterT
         sections.map((section, i) => (
           <section key={section.label} aria-labelledby={`${id}-s${i}`}>
             <h3 id={`${id}-s${i}`}>{section.label}</h3>
-            {section.chunks.map((chunk) => (
-              <p
-                key={chunk.id}
-                id={anchor(chunk)}
-                className="chunk"
-                data-reading={chunk.id === readingId}
-                data-cited={cited?.chunkId === chunk.id}
-              >
-                <ChunkBody chunk={chunk} cited={cited} />
-              </p>
-            ))}
+            {section.chunks.map((chunk) => {
+              const paragraph = (
+                <p
+                  key={chunk.id}
+                  id={anchor(chunk)}
+                  className="chunk"
+                  data-reading={chunk.id === readingId}
+                  data-cited={cited?.chunkId === chunk.id}
+                >
+                  <ChunkBody chunk={chunk} cited={cited} />
+                </p>
+              );
+              if (cited?.chunkId !== chunk.id) return paragraph;
+              // A margin note beside the cited passage, like a note in a textbook margin.
+              return (
+                <div className="chunk-row" key={chunk.id}>
+                  {paragraph}
+                  <p className="margin-note">
+                    <strong>Source</strong>
+                    The highlighted sentence is what the answer restates.
+                  </p>
+                </div>
+              );
+            })}
           </section>
         ))
       )}

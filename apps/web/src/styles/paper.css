@@ -1,0 +1,225 @@
+/* "Subtle paper": a well-made printed textbook. Texture is barely there; content stays crisp.
+   Loaded last; accessibility profiles in tokens.css override it. */
+
+/* ---------- Texture: one inline SVG noise, fixed behind the page ---------- */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  opacity: var(--texture-opacity);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .11 0 0 0 0 .12 0 0 0 0 .14 0 0 0 1 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+.site-header,
+.site-footer {
+  background: transparent;
+}
+
+/* ---------- Type ---------- */
+h1,
+h2,
+h3 {
+  letter-spacing: -0.01em;
+}
+
+/* ---------- Sheets: cards and panels (no texture, hairline, soft layered shadow) ---------- */
+.settings-panel,
+.settings-dialog,
+.source-pane,
+.diagram__canvas,
+.quiz,
+.network__panel,
+.demo-mode__panel,
+.captions {
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-sheet);
+  box-shadow: var(--shadow-sheet);
+}
+.settings-panel,
+.settings-dialog,
+.source-pane,
+.diagram__canvas,
+.quiz,
+.network__panel,
+.demo-mode__panel {
+  background: var(--sheet);
+}
+.source-pane,
+.settings-dialog {
+  border-top: 3px solid var(--teal);
+}
+.network__panel,
+.demo-mode__panel {
+  border-top: 3px solid var(--orange);
+}
+.quiz__option {
+  border-color: var(--rule-strong);
+  background: var(--sheet);
+  transition:
+    transform var(--duration) ease,
+    box-shadow var(--duration) ease;
+}
+.quiz__option:hover:not(:has(input:disabled)) {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-sheet);
+}
+
+/* ---------- Quiz questions sit on index cards ---------- */
+.quiz {
+  padding: var(--space-5) var(--space-6) var(--space-6);
+}
+.quiz h2 {
+  padding-bottom: var(--space-3);
+  border-bottom: 2px solid rgb(194 65 12 / 0.35);
+}
+.quiz__bar {
+  background: var(--rule);
+}
+
+/* ---------- Lesson view switch as book index tabs ---------- */
+.mode-switch {
+  border: 0;
+  border-bottom: 1px solid var(--rule-strong);
+  background: none;
+  padding: 0;
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-4);
+}
+.mode-switch legend {
+  float: none;
+  padding: 0 0 var(--space-2);
+}
+.mode-switch .choice-list {
+  gap: var(--space-1);
+  align-items: flex-end;
+}
+.mode-switch label {
+  position: relative;
+  min-height: 44px;
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid var(--rule-strong);
+  border-bottom: 0;
+  border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
+  background: var(--surface);
+  color: var(--slate);
+  cursor: pointer;
+}
+.mode-switch label:has(input:checked) {
+  background: var(--sheet);
+  color: var(--ink);
+  font-weight: 700;
+  border-top: 3px solid var(--teal);
+  /* Sit on the rule so the chosen tab joins the page below. */
+  margin-bottom: -1px;
+  padding-bottom: calc(var(--space-2) + 1px);
+}
+.mode-switch input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+.mode-switch label:has(input:focus-visible) {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* ---------- Faint ruled lines behind transcripts and caption history ---------- */
+.transcript,
+.captions__history {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10' preserveAspectRatio='none'%3E%3Cpath d='M0 9.6H10' stroke='%23E6E1D6' stroke-width='1' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E");
+  background-size: 100% calc(1em * var(--leading));
+}
+.transcript li {
+  border-bottom: 0;
+  padding-block: 0;
+  line-height: var(--leading);
+}
+.captions__history {
+  line-height: var(--leading);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10' preserveAspectRatio='none'%3E%3Cpath d='M0 9.6H10' stroke='%23FFFFFF' stroke-opacity='.12' stroke-width='1' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E");
+}
+:root[data-dyslexia='true'] .transcript,
+:root[data-dyslexia='true'] .captions__history,
+:root[data-contrast='high'] .transcript,
+:root[data-contrast='high'] .captions__history {
+  background-image: none;
+}
+:root[data-dyslexia='true'] .transcript li,
+:root[data-contrast='high'] .transcript li {
+  border-bottom: var(--border);
+  padding-block: var(--space-2);
+}
+
+/* ---------- Margin notes for citations in the source view ---------- */
+.chunk-row {
+  display: grid;
+  gap: var(--space-2) var(--space-4);
+}
+@media (min-width: 72rem) {
+  .chunk-row {
+    grid-template-columns: minmax(0, 1fr) 9rem;
+    align-items: start;
+  }
+}
+.margin-note {
+  font-size: var(--step--1);
+  color: var(--slate);
+  border-left: 2px solid var(--teal);
+  padding-left: var(--space-3);
+  font-style: normal;
+}
+.margin-note strong {
+  display: block;
+  color: var(--teal-ink);
+}
+
+/* ---------- Hand-drawn underline: only on the home page's keyword ---------- */
+.scribble {
+  position: relative;
+  white-space: nowrap;
+}
+.scribble svg {
+  position: absolute;
+  left: -2%;
+  bottom: -0.18em;
+  width: 104%;
+  height: 0.4em;
+  overflow: visible;
+}
+.scribble path {
+  fill: none;
+  stroke: var(--teal);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-dasharray: 260;
+  stroke-dashoffset: 260;
+  animation: scribble-draw 900ms ease-out 250ms forwards;
+}
+@keyframes scribble-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+/* ---------- Quiet page transitions ---------- */
+.page {
+  animation: page-in 160ms ease-out;
+}
+@keyframes page-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scribble path {
+    stroke-dashoffset: 0;
+    animation: none;
+  }
+  .quiz__option:hover:not(:has(input:disabled)) {
+    transform: none;
+  }
+}

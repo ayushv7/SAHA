@@ -8,6 +8,7 @@ import '@fontsource/atkinson-hyperlegible/700.css';
 import './styles/tokens.css';
 import './styles/base.css';
 import './styles/components.css';
+import './styles/paper.css';
 import { router } from './app/router';
 
 const root = document.getElementById('root');

@@ -26,9 +26,10 @@ function useApplySettings() {
   const contrast = useSettings((s) => s.contrast);
   const spacing = useSettings((s) => s.spacing);
   const captionSize = useSettings((s) => s.captionSize);
+  const dyslexia = useSettings((s) => s.dyslexia);
   useEffect(() => {
-    applySettings({ textSize, contrast, spacing, captionSize }, document.documentElement);
-  }, [textSize, contrast, spacing, captionSize]);
+    applySettings({ textSize, contrast, spacing, captionSize, dyslexia }, document.documentElement);
+  }, [textSize, contrast, spacing, captionSize, dyslexia]);
 }
 
 /** After client-side navigation, move focus to the new page's heading so screen readers announce it. */
@@ -91,7 +92,9 @@ export function AppShell() {
       <OfflineBanner />
       <main id="main" tabIndex={-1} className="wrap">
         <ErrorBoundary key={pathname}>
-          <Outlet context={context} />
+          <div className="page" key={pathname}>
+            <Outlet context={context} />
+          </div>
         </ErrorBoundary>
       </main>
       <footer className="site-footer">

@@ -82,6 +82,15 @@ describe('app shell', () => {
     expect(localStorage.getItem('saha.settings')).toContain('"textSize":"x-large"');
   });
 
+  it('turns on the dyslexia-friendly reading profile', async () => {
+    renderAt('/settings');
+    const main = screen.getByRole('main');
+    const profile = within(main).getByRole('group', { name: 'Reading profile' });
+    await userEvent.click(within(profile).getByRole('checkbox', { name: 'Dyslexia-friendly' }));
+    expect(document.documentElement.dataset.dyslexia).toBe('true');
+    expect(localStorage.getItem('saha.settings')).toContain('"dyslexia":true');
+  });
+
   it('opens settings in a dialog from any page and returns focus on close', async () => {
     const user = userEvent.setup();
     renderAt('/');
