@@ -24,5 +24,6 @@ SPEC.md is the source of truth. Product facts come from /docs/*.pdf only; never 
 
 - `npm run dev`: web on :5173 (proxies /api, /ws, /files) plus the server on :8000.
 - `npm run ci`: lint, typecheck, Vitest, ruff, pytest, build. Run it before every commit.
+- `npm run e2e`: build, then Playwright MVP steps 1–7 with axe (uses installed Chrome locally).
 - `npm run format`: Prettier + ruff format.
 - `docker compose up`: school-server mode on :8000.

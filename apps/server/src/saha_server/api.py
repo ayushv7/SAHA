@@ -10,6 +10,7 @@ from fastapi import (
     File,
     Form,
     HTTPException,
+    Query,
     Request,
     UploadFile,
     WebSocket,
@@ -41,7 +42,7 @@ from saha_server.schemas import (
     SyncResult,
     TutorPack,
 )
-from saha_server.sessions import SessionHub
+from saha_server.sessions import Role, SessionHub
 
 router = APIRouter()
 
@@ -304,13 +305,19 @@ async def end_session(request: Request, session_id: int) -> SessionSummary:
 
 
 @router.websocket("/ws/sessions/{session_id}")
-async def caption_socket(websocket: WebSocket, session_id: int) -> None:
+async def caption_socket(
+    websocket: WebSocket,
+    session_id: int,
+    role: Annotated[Role, Query()] = "student",
+    device: Annotated[str, Query(max_length=200)] = "",
+) -> None:
+    """Live captions. Teacher screens (role=teacher) also receive the connected-devices list."""
     hub: SessionHub = websocket.app.state.hub
     if hub.repo.session(session_id) is None:
         await websocket.close(code=4404, reason="Session not found")
         return
     await websocket.accept()
-    if not await hub.subscribe(session_id, websocket):
+    if not await hub.subscribe(session_id, websocket, role, device):
         await websocket.close()
         return
     try:
@@ -320,4 +327,4 @@ async def caption_socket(websocket: WebSocket, session_id: int) -> None:
         # RuntimeError: the hub already closed the socket because the session ended.
         pass
     finally:
-        hub.unsubscribe(session_id, websocket)
+        await hub.unsubscribe(session_id, websocket)

@@ -1,51 +1,50 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link } from 'react-router';
-import type { HealthResponse, SessionSummary } from '@saha/shared';
+import type { SessionSummary } from '@saha/shared';
 import { api } from '../../lib/api';
-import { useAsync, type AsyncState } from '../../lib/useAsync';
 import { joinUrl } from '../../lib/captions';
+import { useAsync } from '../../lib/useAsync';
 import { useCaptions } from '../../lib/useCaptions';
 import { useIdParam } from '../../lib/params';
 import { useShell } from '../../app/shell-context';
 import { CaptionDisplay } from '../../components/CaptionDisplay';
+import { DeviceList } from '../../components/classroom/DeviceList';
+import { QrCode } from '../../components/classroom/QrCode';
 import { PageHeader } from '../../components/PageHeader';
 import { ErrorState, Loading, Notice } from '../../components/Status';
 import { useAnnouncer } from '../../stores/announcer';
 import { NotFound } from '../NotFound';
 
-function JoinLink({
-  sessionId,
-  health,
-}: {
-  sessionId: number;
-  health: AsyncState<HealthResponse>;
-}) {
-  if (health.status !== 'success') {
-    return <p>Students can join from the Student page on this server.</p>;
-  }
-  const url = joinUrl(sessionId, health.data.lan_host, window.location);
+function JoinPanel({ url, lanHost }: { url: string; lanHost: string | null }) {
   return (
-    <>
-      <p>Students open this address on any device connected to the school network:</p>
-      <p>
+    <section className="join" aria-labelledby="join-title">
+      <h2 id="join-title">Join on your phone</h2>
+      <QrCode text={url} label={`QR code that opens ${url}`} />
+      <p className="join__url">
         <code>{url}</code>
       </p>
-      {health.data.lan_host === '127.0.0.1' && (
-        <p className="field__hint">
+      <p className="field__hint">
+        Scan with the phone camera while connected to the school Wi-Fi. No app or account needed.
+      </p>
+      {lanHost === '127.0.0.1' && (
+        <p className="field__error">
           The server did not find a network address, so this link only works on this computer.
         </p>
       )}
-    </>
+    </section>
   );
 }
 
-function Session({ session }: { session: SessionSummary }) {
+function Classroom({ session }: { session: SessionSummary }) {
   const { health } = useShell();
-  const captions = useCaptions(session.id);
+  const captions = useCaptions(session.id, 'teacher');
   const announce = useAnnouncer((s) => s.announce);
+  const stage = useRef<HTMLDivElement>(null);
   const [ending, setEnding] = useState(false);
   const [endError, setEndError] = useState<unknown>(null);
   const ended = captions.connection === 'ended';
+  const lanHost = health.status === 'success' ? health.data.lan_host : null;
+  const url = joinUrl(session.id, lanHost ?? window.location.hostname, window.location);
 
   const end = async () => {
     setEnding(true);
@@ -62,12 +61,10 @@ function Session({ session }: { session: SessionSummary }) {
 
   return (
     <>
-      <PageHeader title={session.chapter_title} eyebrow={`Class session · ${session.subject}`} />
-      <div className="columns">
-        <div>
-          <CaptionDisplay captions={captions} announce={false} historySize={6} />
-        </div>
-        <aside>
+      <PageHeader title={session.chapter_title} eyebrow={`Classroom · ${session.subject}`} />
+      <div className="classroom" ref={stage}>
+        <div className="classroom__main">
+          <CaptionDisplay captions={captions} announce={false} historySize={4} />
           {ended ? (
             <Notice title="Session ended." focusOnMount>
               <p>{captions.lines.length} lines were saved to the chapter.</p>
@@ -76,12 +73,16 @@ function Session({ session }: { session: SessionSummary }) {
               </p>
             </Notice>
           ) : (
-            <>
-              <h2>Join link</h2>
-              <JoinLink sessionId={session.id} health={health} />
-              {endError !== null && (
-                <ErrorState title="The session is still running." error={endError} />
-              )}
+            <div className="button-row">
+              <button
+                type="button"
+                className="button button--secondary"
+                onClick={() => {
+                  void stage.current?.requestFullscreen();
+                }}
+              >
+                Present full screen
+              </button>
               <button
                 type="button"
                 className="button button--warning"
@@ -92,9 +93,18 @@ function Session({ session }: { session: SessionSummary }) {
               >
                 {ending ? 'Ending…' : 'End session'}
               </button>
-            </>
+            </div>
           )}
-        </aside>
+          {endError !== null && (
+            <ErrorState title="The session is still running." error={endError} />
+          )}
+        </div>
+        {!ended && (
+          <aside className="classroom__side" aria-label="Joining">
+            <JoinPanel url={url} lanHost={lanHost} />
+            <DeviceList devices={captions.devices} />
+          </aside>
+        )}
       </div>
     </>
   );
@@ -111,5 +121,5 @@ export function TeacherSession() {
   if (state.status === 'error') {
     return <ErrorState title="Could not load this session." error={state.error} onRetry={reload} />;
   }
-  return <Session session={state.data} />;
+  return <Classroom session={state.data} />;
 }

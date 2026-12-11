@@ -1,4 +1,4 @@
-import type { CaptionMessage, TranscriptLine } from '@saha/shared';
+import type { CaptionMessage, ConnectedDevice, TranscriptLine } from '@saha/shared';
 
 export type ConnectionStatus = 'connecting' | 'live' | 'reconnecting' | 'ended';
 
@@ -6,6 +6,8 @@ export interface CaptionState {
   connection: ConnectionStatus;
   lines: TranscriptLine[];
   partial: string;
+  /** Teacher screens only. */
+  devices: ConnectedDevice[];
 }
 
 export type CaptionAction = CaptionMessage | { type: 'connecting' } | { type: 'disconnected' };
@@ -14,6 +16,7 @@ export const initialCaptionState: CaptionState = {
   connection: 'connecting',
   lines: [],
   partial: '',
+  devices: [],
 };
 
 export function captionReducer(state: CaptionState, action: CaptionAction): CaptionState {
@@ -25,6 +28,7 @@ export function captionReducer(state: CaptionState, action: CaptionAction): Capt
     case 'hello':
       // The server replays every saved line on (re)connect, so this replaces what we had.
       return {
+        ...state,
         connection: action.status === 'live' ? 'live' : 'ended',
         lines: action.lines,
         partial: '',
@@ -37,7 +41,9 @@ export function captionReducer(state: CaptionState, action: CaptionAction): Capt
       return { ...state, lines: [...state.lines, action.line], partial: '' };
     }
     case 'end':
-      return { ...state, connection: 'ended', partial: '' };
+      return { ...state, connection: 'ended', partial: '', devices: [] };
+    case 'devices':
+      return { ...state, devices: action.devices };
   }
 }
 
@@ -51,6 +57,15 @@ function isLine(value: unknown): value is TranscriptLine {
     typeof value.seq === 'number' &&
     typeof value.text === 'string' &&
     typeof value.offset_ms === 'number'
+  );
+}
+
+function isDevice(value: unknown): value is ConnectedDevice {
+  return (
+    isRecord(value) &&
+    typeof value.id === 'string' &&
+    typeof value.label === 'string' &&
+    typeof value.joined_at === 'string'
   );
 }
 
@@ -82,6 +97,10 @@ export function parseCaptionMessage(raw: string): CaptionMessage | null {
       return isLine(value.line) ? { type: 'final', line: value.line } : null;
     case 'end':
       return { type: 'end' };
+    case 'devices':
+      return Array.isArray(value.devices) && value.devices.every(isDevice)
+        ? { type: 'devices', devices: value.devices }
+        : null;
     default:
       return null;
   }
@@ -92,9 +111,17 @@ export function reconnectDelay(attempt: number): number {
   return Math.min(500 * 2 ** attempt, 8000);
 }
 
-export function captionSocketUrl(sessionId: number, location: Pick<Location, 'protocol' | 'host'>) {
+export type SocketRole = 'teacher' | 'student';
+
+export function captionSocketUrl(
+  sessionId: number,
+  location: Pick<Location, 'protocol' | 'host'>,
+  role: SocketRole = 'student',
+  device = '',
+) {
   const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
-  return `${scheme}://${location.host}/ws/sessions/${sessionId}`;
+  const query = new URLSearchParams({ role, device });
+  return `${scheme}://${location.host}/ws/sessions/${sessionId}?${query.toString()}`;
 }
 
 /** Address other devices on the school LAN use to join a session. */

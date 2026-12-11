@@ -4,9 +4,12 @@ import asyncio
 import contextlib
 import logging
 import time
+import unicodedata
+import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any
+from datetime import UTC, datetime
+from typing import Any, Literal
 
 from fastapi import WebSocket
 
@@ -17,11 +20,31 @@ from saha_server.schemas import TranscriptLine
 log = logging.getLogger(__name__)
 
 
+Role = Literal["teacher", "student"]
+
+DEVICE_LABEL_MAX = 60
+
+
+def clean_device_label(raw: str) -> str:
+    """A short, printable description such as "Android phone · Chrome". Never a name."""
+    # Control, format and separator characters become spaces; runs of space collapse to one.
+    spaced = "".join(" " if unicodedata.category(ch)[0] in {"C", "Z"} else ch for ch in raw)
+    return " ".join(spaced.split())[:DEVICE_LABEL_MAX] or "Unknown device"
+
+
+@dataclass(frozen=True)
+class Device:
+    id: str
+    label: str
+    role: Role
+    joined_at: str
+
+
 @dataclass
 class LiveSession:
     id: int
     started: float = field(default_factory=time.monotonic)
-    subscribers: set[WebSocket] = field(default_factory=set)
+    subscribers: dict[WebSocket, Device] = field(default_factory=dict)
     task: asyncio.Task[None] | None = None
 
 
@@ -49,13 +72,20 @@ class SessionHub:
         for session_id in list(self.live):
             await self.end(session_id)
 
-    async def subscribe(self, session_id: int, websocket: WebSocket) -> bool:
+    async def subscribe(
+        self, session_id: int, websocket: WebSocket, role: Role = "student", device: str = ""
+    ) -> bool:
         """Sends the saved lines, then registers for new ones. False if the session is over."""
         session = self.live.get(session_id)
         # Registering and reading the saved lines happen with no await in between, so every
         # final line is either in this hello or broadcast to us afterwards; never neither.
         if session is not None:
-            session.subscribers.add(websocket)
+            session.subscribers[websocket] = Device(
+                id=uuid.uuid4().hex[:8],
+                label=clean_device_label(device),
+                role=role,
+                joined_at=datetime.now(UTC).isoformat(timespec="seconds"),
+            )
         status = "live" if session is not None else "ended"
         await websocket.send_json(
             {
@@ -65,12 +95,24 @@ class SessionHub:
                 "lines": [line.model_dump() for line in self.repo.lines(session_id)],
             }
         )
+        if session is not None:
+            await self._broadcast_devices(session)
         return session is not None
 
-    def unsubscribe(self, session_id: int, websocket: WebSocket) -> None:
+    async def unsubscribe(self, session_id: int, websocket: WebSocket) -> None:
         session = self.live.get(session_id)
-        if session:
-            session.subscribers.discard(websocket)
+        if session and session.subscribers.pop(websocket, None) is not None:
+            await self._broadcast_devices(session)
+
+    async def _broadcast_devices(self, session: LiveSession) -> None:
+        """Tells teacher screens which student devices are connected."""
+        students = [
+            {"id": d.id, "label": d.label, "joined_at": d.joined_at}
+            for d in session.subscribers.values()
+            if d.role == "student"
+        ]
+        teachers = [ws for ws, d in session.subscribers.items() if d.role == "teacher"]
+        await self._send(session, teachers, {"type": "devices", "devices": students})
 
     async def _run(self, session: LiveSession) -> None:
         seq = 0
@@ -101,8 +143,13 @@ class SessionHub:
                     await websocket.close()
 
     async def _broadcast(self, session: LiveSession, message: dict[str, Any]) -> None:
-        for websocket in list(session.subscribers):
+        await self._send(session, list(session.subscribers), message)
+
+    async def _send(
+        self, session: LiveSession, sockets: list[WebSocket], message: dict[str, Any]
+    ) -> None:
+        for websocket in sockets:
             try:
                 await websocket.send_json(message)
             except Exception:  # noqa: BLE001 - a dropped device must not stop the class
-                session.subscribers.discard(websocket)
+                session.subscribers.pop(websocket, None)

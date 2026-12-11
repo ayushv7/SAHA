@@ -23,6 +23,7 @@ export default tseslint.config(
     },
   },
   jsxA11y.flatConfigs.strict,
-  { files: ['**/*.js'], extends: [tseslint.configs.disableTypeChecked] },
+  { files: ['**/*.js', '**/*.mjs'], extends: [tseslint.configs.disableTypeChecked] },
+  { files: ['e2e/**', 'playwright.config.ts'], languageOptions: { globals: { ...globals.node } } },
   prettier,
 );

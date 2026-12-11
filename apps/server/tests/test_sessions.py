@@ -98,3 +98,32 @@ def test_restart_ends_sessions_left_live(tmp_path: Path) -> None:
         conn.execute("UPDATE sessions SET status = 'live', ended_at = NULL")
     with TestClient(app) as client:
         assert client.get(f"/api/sessions/{session['id']}").json()["status"] == "ended"
+
+
+def test_teacher_screen_sees_student_devices_join_and_leave(tmp_path: Path) -> None:
+    with TestClient(create_app(make_settings(tmp_path, pace=30))) as client:
+        chapter = upload_chapter(client, notes=False)
+        session = client.post("/api/sessions", json={"chapter_id": chapter["id"]}).json()
+        url = f"/ws/sessions/{session['id']}"
+        with client.websocket_connect(f"{url}?role=teacher&device=Teacher%20laptop") as teacher:
+            assert teacher.receive_json()["type"] == "hello"
+            assert teacher.receive_json() == {"type": "devices", "devices": []}
+
+            with client.websocket_connect(
+                f"{url}?device=Android%20phone%20%C2%B7%20Chrome"
+            ) as phone:
+                assert phone.receive_json()["type"] == "hello"
+                joined = teacher.receive_json()
+                assert joined["type"] == "devices"
+                assert [d["label"] for d in joined["devices"]] == ["Android phone · Chrome"]
+
+            left = teacher.receive_json()
+            assert left == {"type": "devices", "devices": []}
+
+
+def test_device_labels_are_cleaned() -> None:
+    from saha_server.sessions import clean_device_label
+
+    assert clean_device_label("  iPad\n·\tSafari  ") == "iPad · Safari"
+    assert clean_device_label("\u0000​") == "Unknown device"
+    assert len(clean_device_label("x" * 500)) == 60

@@ -8,6 +8,7 @@ import {
   parseCaptionMessage,
   reconnectDelay,
 } from './captions';
+import { deviceLabel } from './device';
 
 const line = (seq: number, text = `line ${seq}`): TranscriptLine => ({
   seq,
@@ -24,7 +25,12 @@ describe('captionReducer', () => {
       status: 'live',
       lines: [line(1), line(2), line(3)],
     });
-    expect(next).toEqual({ connection: 'live', lines: [line(1), line(2), line(3)], partial: '' });
+    expect(next).toEqual({
+      connection: 'live',
+      lines: [line(1), line(2), line(3)],
+      partial: '',
+      devices: [],
+    });
   });
 
   it('shows partials, then commits the final line and clears the partial', () => {
@@ -82,13 +88,47 @@ describe('connection helpers', () => {
 
   it('builds socket and join URLs', () => {
     expect(captionSocketUrl(7, { protocol: 'https:', host: 'saha.local' })).toBe(
-      'wss://saha.local/ws/sessions/7',
+      'wss://saha.local/ws/sessions/7?role=student&device=',
     );
+    expect(
+      captionSocketUrl(7, { protocol: 'http:', host: '10.0.0.2:8000' }, 'teacher', 'Mac · Safari'),
+    ).toBe('ws://10.0.0.2:8000/ws/sessions/7?role=teacher&device=Mac+%C2%B7+Safari');
     expect(joinUrl(7, '192.168.1.20', { protocol: 'http:', port: '5173' })).toBe(
       'http://192.168.1.20:5173/student/live/7',
     );
     expect(joinUrl(7, '192.168.1.20', { protocol: 'http:', port: '' })).toBe(
       'http://192.168.1.20/student/live/7',
     );
+  });
+});
+
+describe('connected devices', () => {
+  const phone = { id: 'a1', label: 'Android phone · Chrome', joined_at: '2026-12-11T09:00:00Z' };
+
+  it('parses and stores the teacher’s device list, and clears it when the class ends', () => {
+    const message = parseCaptionMessage(JSON.stringify({ type: 'devices', devices: [phone] }));
+    expect(message).toEqual({ type: 'devices', devices: [phone] });
+    if (!message) return;
+    const withDevices = captionReducer(initialCaptionState, message);
+    expect(withDevices.devices).toEqual([phone]);
+    expect(captionReducer(withDevices, { type: 'end' }).devices).toEqual([]);
+    expect(parseCaptionMessage('{"type":"devices","devices":[{"id":1}]}')).toBeNull();
+  });
+
+  it('describes devices without identifying anyone', () => {
+    expect(
+      deviceLabel(
+        'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36',
+      ),
+    ).toBe('Android phone · Chrome');
+    expect(
+      deviceLabel(
+        'Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/604.1',
+      ),
+    ).toBe('iPad · Safari');
+    expect(
+      deviceLabel('Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0 Safari/537.36 Edg/131.0'),
+    ).toBe('Windows computer · Edge');
+    expect(deviceLabel('curl/8.0')).toBe('Device');
   });
 });

@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -68,7 +68,10 @@ describe('app shell', () => {
     const router = renderAt('/');
     await screen.findByText('Demo mode');
     await router.navigate('/settings');
-    expect(await screen.findByRole('heading', { level: 1, name: 'Settings' })).toHaveFocus();
+    const heading = await screen.findByRole('heading', { level: 1, name: 'Settings' });
+    await waitFor(() => {
+      expect(heading).toHaveFocus();
+    });
   });
 
   it('applies and persists display settings', async () => {

@@ -11,3 +11,4 @@ __pycache__/
 apps/server/data/
 playwright-report/
 test-results/
+.e2e-data/

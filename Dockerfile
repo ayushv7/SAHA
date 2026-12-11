@@ -7,6 +7,8 @@ COPY packages/shared/package.json packages/shared/
 COPY apps/web/package.json apps/web/
 RUN npm ci --ignore-scripts
 COPY packages/shared packages/shared
+# The landing page's caption demo bundles the sample lecture script.
+COPY fixtures fixtures
 COPY apps/web apps/web
 RUN npm run build -w @saha/web
 

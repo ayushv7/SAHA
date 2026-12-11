@@ -41,8 +41,14 @@ function useFocusOnNavigate() {
       first.current = false;
       return;
     }
-    const heading = document.querySelector<HTMLElement>('main h1');
-    (heading ?? document.getElementById('main'))?.focus();
+    // Wait a frame so the new page (and its h1) has rendered.
+    const frame = requestAnimationFrame(() => {
+      const heading = document.querySelector<HTMLElement>('main h1');
+      (heading ?? document.getElementById('main'))?.focus();
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+    };
   }, [pathname]);
 }
 

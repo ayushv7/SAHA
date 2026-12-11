@@ -2,25 +2,40 @@
 
 Offline-first, accessible learning for Indian schools, by Team Orbis.
 
-This is a demo build. Some capabilities are **simulated** and labelled as such, both in the app
-(the orange "Demo mode" badge) and in the table below.
+A teacher speaks and captions appear on students' own devices over the school network. The
+transcript is saved into the chapter, next to a tutor that cites the textbook, a quiz that works
+without internet, and DiagramVoice for exploring diagrams by keyboard and sound.
 
-## What works today
+This is a demo build. Some capabilities are **simulated**. They are labelled in the app (the orange
+**Demo mode** badge, plus "Simulated" and "Cached · offline" tags) and in the table below.
 
-| Step                                                                                      | Status                                                                        |
-| ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| 1. Teacher uploads a chapter (PDF + notes)                                                | Real: text is extracted with pypdf and chunked for retrieval                  |
-| 2. Live captions on a second device over the school network                               | Real delivery (WebSocket); **simulated speech**: a scripted lecture is played |
-| 3. Transcript saved into the student's chapter view                                       | Real                                                                          |
-| 4. Two accessibility setups: Listen (screen reader + read aloud) and Captions/transcripts | Real: browser text to speech (on-device voices), settings persist per device  |
-| 5–7. Tutor, offline quiz, DiagramVoice                                                    | Not built yet                                                                 |
+## The MVP journey
 
-## Providers
+| Step                                                                      | In this build                                                                              |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| 1. Teacher uploads a chapter (PDF + notes)                                | Real: pypdf extraction, chunking, stored in SQLite                                         |
+| 2. Teacher starts a session; live captions on a second device             | Real delivery over a LAN WebSocket, QR join and device list; **simulated speech** (script) |
+| 3. Transcript and files appear in the student's chapter view              | Real                                                                                       |
+| 4. Screen reader + TTS setup, and caption/transcript setup                | Real: Listen and Captions views, browser text to speech, persistent settings               |
+| 5. Tutor answers grounded in the chapter, with sources                    | Real BM25 retrieval and exact citations; **simulated answers** (12 pre-written)            |
+| 6. Quiz, then disconnect: lesson and quiz still work                      | Real: service worker + IndexedDB, answers queue and sync when the server is back           |
+| 7. DiagramVoice: circuit by keyboard, spoken warning for unverified label | Real navigation, speech and spatial audio; **simulated extraction** (pre-verified graph)   |
 
-| Capability     | Default (this build)                                                | Planned                                            |
-| -------------- | ------------------------------------------------------------------- | -------------------------------------------------- |
-| Speech to text | `SPEECH=scripted`: `ScriptedLecture` (simulated)                    | Browser Web Speech (Chrome mic), Whisper           |
-| Lesson tutor   | `TUTOR=cached`: `CachedAnswers` (simulated) + BM25 retrieval (real) | Local LLM on the school server; Gemini when online |
+All seven steps run end to end in `e2e/mvp.spec.ts`, with an axe accessibility check at each step.
+
+## Providers and roadmap
+
+Each hard capability sits behind an interface. The provider is chosen in `apps/server/.env`.
+
+| Capability      | This build (simulated)                                | Next, real implementations                                                           |
+| --------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| Speech to text  | `SPEECH=scripted`: `ScriptedLecture`                  | Browser Web Speech (Chrome mic); Whisper on the school server                        |
+| Lesson tutor    | `TUTOR=cached`: `CachedAnswers` + real BM25 retrieval | Local LLM on the school server ("Local model"); Gemini or Groq when online ("Cloud") |
+| Diagram reading | `DIAGRAM=preverified`: `PreVerifiedGraph`             | Gemini Vision + OCR; its labels arrive unverified until a teacher checks them        |
+| Storage         | SQLite on the server, IndexedDB on devices (real)     | Sync of transcripts and progress between schools                                     |
+
+Honesty rules (SPEC.md): offline AI is cached or local only; ISL means pre-recorded clips only;
+Braille needs compatible hardware. There are no testimonials, logos or user numbers.
 
 ## Run it
 
@@ -32,23 +47,26 @@ cd apps/server && uv sync && cp .env.example .env && cd ../..
 npm run dev
 ```
 
-Open http://localhost:5173. To use a second device, open the "Network" address Vite prints, on
-any device on the same network.
+Open http://localhost:5173. For other devices, use the "Network" address that Vite prints. The
+service worker (offline reloads) only runs in a production build.
 
 ### School-server mode
 
 ```sh
-LAN_HOST=192.168.1.20 docker compose up --build   # use this machine's LAN address
+LAN_HOST=192.168.1.20 docker compose up --build   # this machine's LAN address
 ```
 
-One container serves the app and the API on port 8000. Data persists in the `saha-data` volume.
+One container builds the PWA and serves it, the API and the caption WebSocket on port 8000. It
+prints the LAN URL on start, and data persists in the `saha-data` volume. `LAN_HOST` is needed
+because a container cannot see the host's network address; join links and the QR code use it.
 
-## Demo script (steps 1–3)
+## Demo script
 
 1. **Teacher → Upload a chapter**: subject "Science", title "Electric circuits", PDF
    `fixtures/chapter/electric-circuits.pdf`, notes `fixtures/chapter/electric-circuits-notes.md`.
-2. **Start a session**. Open the join link on a second device or tab. Captions appear word by word;
-   finished lines are announced to screen readers.
+2. **Start a session** to open the **Classroom** screen. Scan the QR code with a phone on the same
+   Wi-Fi (or open the link in a second tab). Captions appear word by word, and the phone shows up
+   under **Connected devices**. Finished lines are announced to screen readers.
 3. Let the lecture finish or press **End session**. Open the chapter as a student: the transcript
    is listed under "Class transcripts" with timestamps.
 4. On the chapter, switch **Lesson view** between _Listen_ (chapter text first; turn on read aloud
@@ -107,4 +125,9 @@ other question gets "not covered" plus related passages. The tutor never generat
 
 ## Checks
 
-`npm run ci` runs ESLint, Prettier, TypeScript, Vitest, Ruff, pytest and the production build.
+- `npm run ci`: ESLint, Prettier, TypeScript, Vitest (unit, component and axe), Ruff, pytest and
+  the production build.
+- `npm run e2e`: builds the app, starts the server on a fresh database and runs MVP steps 1–7 in
+  Chrome with axe (colour contrast included). CI runs both.
+
+Design: [DESIGN.md](DESIGN.md). Conventions for contributors and coding agents: [CLAUDE.md](CLAUDE.md).
